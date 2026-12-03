@@ -8,14 +8,34 @@ Heavily vibe coded. Don't expect fancy craftman's ship here.
 
 | Mod | What it does |
 | --- | --- |
-| [`github-prs`](mods/github-prs/) | Shows which GitHub pull requests need your attention in the status bar. Open a PR in your browser, or open its worktree in a terminal or coding agent. |
-| [`one-sidebar-menu`](mods/one-sidebar-menu/) | Combines terminals from selected tabs into a split view and lets you separate them into tabs again. |
-| [`repo-navigator`](mods/repo-navigator/) | Lists spaces in the sidebar with Git branch and PR details, and lets you switch between worktrees. |
-| [`reviewer`](mods/reviewer/) | Shows syntax-highlighted diffs. Comment on lines, hunks, or whole files, then send the review to the space’s coding agent. |
-| [`sidebar-prs-cleanup`](mods/sidebar-prs-cleanup/) | Checks Git worktrees before removal and lets you review which ones to delete. |
-| [`sidebar-prs-menu`](mods/sidebar-prs-menu/) | Adds context menus for panes, tabs, and spaces, with shortcuts to open worktrees, PRs, and VS Code. |
+| [`github-prs`](mods/github-prs/) | Lists PRs that need your attention in a panel or the status bar. Open a PR in a browser or its worktree in a terminal or coding agent. |
+| [`one-sidebar-menu`](mods/one-sidebar-menu/) | Combines terminals from selected tabs into a split view and lets you separate them again. |
+| [`repo-navigator`](mods/repo-navigator/) | Lists spaces with their Git branches and PRs, and lets you switch worktrees. |
+| [`reviewer`](mods/reviewer/) | Shows syntax-highlighted diffs. Comment on a line, hunk, or file and send the review to the space’s coding agent. |
+| [`sidebar-prs-cleanup`](mods/sidebar-prs-cleanup/) | Checks Git worktrees and lets you choose which ones to remove. |
+| [`sidebar-prs-menu`](mods/sidebar-prs-menu/) | Adds context menus for spaces, tabs, and panes, with shortcuts to open worktrees, PRs, and VS Code. |
 | [`sidebar-prs-new-space`](mods/sidebar-prs-new-space/) | Creates a space from a folder and suggests the folder name as the space name. |
-| [`sidebar-prs-tabs`](mods/sidebar-prs-tabs/) | Shows the space’s tabs with live agent titles or shell folder names, while keeping names you set yourself. |
+| [`sidebar-prs-tabs`](mods/sidebar-prs-tabs/) | Labels tabs with live agent titles or shell folder names unless you set a name yourself. |
+
+## How the mods fit together
+
+The local `workbench` layout (not included here) connects the mods like this:
+
+```text
+workbench
+├── repo-navigator
+│   ├── sidebar-prs-menu
+│   │   ├── sidebar-prs-new-space
+│   │   └── sidebar-prs-cleanup
+│   ├── sidebar-prs-cleanup
+│   └── one-sidebar-menu → github-prs (open PR in browser)
+└── sidebar-prs-tabs
+    ├── right-click tab → sidebar-prs-menu
+    ├── Changes → changes panel → reviewer
+    └── PRs → prs panel → github-prs
+```
+
+The tab bar selects a panel by ID; the layout assigns the mod that renders it. `repo-navigator` also reads the grouping choice from `sidebar-prs-menu`, the removal queue from `sidebar-prs-cleanup`, and the saved splits from `one-sidebar-menu`.
 
 ## Install
 
