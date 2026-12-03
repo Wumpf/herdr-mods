@@ -1,6 +1,6 @@
 # Herdr mods
 
-Personal mods for Herdr. The repository does not include layouts, key bindings, app state, or stock mods.
+Personal mods for Herdr and the [example config](example-config/) I use with them. Herdr supplies the stock mods; session state stays on your machine.
 
 Heavily vibe coded. Don't expect fancy craftman's ship here.
 
@@ -19,7 +19,7 @@ Heavily vibe coded. Don't expect fancy craftman's ship here.
 
 ## How the mods fit together
 
-The local `workbench` layout (not included here) connects the mods like this:
+The [`workbench` layout](example-config/layouts/workbench.json) connects the mods like this:
 
 ```text
 workbench
@@ -39,12 +39,8 @@ The tab bar selects a panel by ID; the layout assigns the mod that renders it. `
 
 ## Install
 
-Clone this repository to a permanent location and run `./install.sh`.
-It links each folder under `mods/` into `${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/`.
-It does not replace existing directories or unrelated links.
-If a name conflicts, move the existing entry to a backup directory and run the script again.
-Running the installer again keeps existing links to this clone.
+Clone this repository to a permanent location and run `./install.sh`. It links the mods and the contents of [`example-config/`](example-config/) into `${HERDR_APP_HOME:-$HOME/.config/herdr-app}`: the Workbench layout, key bindings, settings, and Atom One Dark theme. Select **workbench** in Herdr’s layout switcher (`Cmd-Shift-L` with these bindings). The installer does not change your active layout or copy spaces, tabs, or mod data.
 
-Installing a mod does not activate it. Reference its name from a Herdr layout or another mod.
-Edit files in the clone and run `herdr-app check ~/.config/herdr-app/mods/<name>` to check a mod.
-To uninstall a mod, unlink its entry in Herdr’s mods directory; its source stays in the clone.
+Existing links to this clone are left alone. If a destination already exists, compare it with the file in the clone. Run `./install.sh --adopt-identical` to back up identical regular files and replace them with links. For anything that differs, move it aside yourself before installing.
+
+Edit the config and mods in this clone. To check a mod, run `herdr-app check mods/<name>`. To uninstall, unlink the installed entries and restore any originals from the backup directory printed by the installer.

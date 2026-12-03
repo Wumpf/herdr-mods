@@ -2,20 +2,41 @@
 set -eu
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-dest=${HERDR_APP_HOME:-"$HOME/.config/herdr-app"}/mods
-mkdir -p "$dest"
+home=${HERDR_APP_HOME:-"$HOME/.config/herdr-app"}
+adopt=false
+case $#:$* in
+    0:) ;;
+    1:--adopt-identical) adopt=true ;;
+    *) printf 'Usage: %s [--adopt-identical]\n' "$0" >&2; exit 2 ;;
+esac
 
-for src in "$repo"/mods/*; do
-    [ -f "$src/mod.json" ] || exit 1
-    link=$dest/${src##*/}
-    if [ -e "$link" ] || [ -L "$link" ]; then
-        [ -L "$link" ] && [ "$link" -ef "$src" ] && continue
-        printf 'Move %s aside first. Nothing was linked.\n' "$link" >&2
-        exit 1
-    fi
-done
-
-for src in "$repo"/mods/*; do
-    link=$dest/${src##*/}
-    [ -L "$link" ] || ln -s "$src" "$link"
+# Check every destination before installing anything.
+backup=
+for pass in check install; do
+    for src in "$repo"/mods/* "$repo"/example-config/*.json "$repo"/example-config/layouts/*.json "$repo"/example-config/themes/*.json; do
+        case $src in
+            "$repo"/mods/*) rel=mods/${src##*/}; [ -f "$src/mod.json" ] || exit 1 ;;
+            *) rel=${src#"$repo/example-config/"}; [ -f "$src" ] || exit 1 ;;
+        esac
+        link=$home/$rel
+        if [ -L "$link" ] && [ "$link" -ef "$src" ]; then continue; fi
+        if [ -e "$link" ] || [ -L "$link" ]; then
+            if ! $adopt || [ -L "$link" ] || [ ! -f "$src" ] || [ ! -f "$link" ] || ! cmp -s "$src" "$link"; then
+                printf 'Move %s aside first.\n' "$link" >&2
+                exit 1
+            fi
+            if [ "$pass" = install ]; then
+                if [ -z "$backup" ]; then
+                    backup=$(mktemp -d "$home/config-backup.XXXXXX")
+                    printf 'Backing up original files to %s\n' "$backup"
+                fi
+                mkdir -p "$(dirname "$backup/$rel")"
+                mv "$link" "$backup/$rel"
+            fi
+        fi
+        if [ "$pass" = install ]; then
+            mkdir -p "$(dirname "$link")"
+            ln -s "$src" "$link"
+        fi
+    done
 done
