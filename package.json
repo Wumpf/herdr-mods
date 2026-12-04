@@ -1,0 +1,12 @@
+{
+  "name": "herdr-mods",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "format": "prettier --write \"mods/**/*.{js,json}\" \"example-config/**/*.json\"",
+    "format:check": "prettier --check \"mods/**/*.{js,json}\" \"example-config/**/*.json\""
+  },
+  "devDependencies": {
+    "prettier": "3.8.3"
+  }
+}

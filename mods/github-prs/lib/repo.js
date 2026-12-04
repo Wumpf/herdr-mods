@@ -13,7 +13,11 @@ export function parseWorktrees(text) {
     const lines = block.split("\n");
     const path = lines.find((l) => l.startsWith("worktree "))?.slice(9);
     if (!path || lines.some((l) => l === "bare" || l.startsWith("prunable"))) continue;
-    const branch = lines.find((l) => l.startsWith("branch "))?.slice(7).replace(/^refs\/heads\//, "") ?? null;
+    const branch =
+      lines
+        .find((l) => l.startsWith("branch "))
+        ?.slice(7)
+        .replace(/^refs\/heads\//, "") ?? null;
     out.push({ path, branch });
   }
   return out;
@@ -24,7 +28,8 @@ export const branchFor = (pr) => (pr.cross ? `pr-${pr.number}` : pr.headRef);
 
 // Herdr's own convention (mods/worktree): <home>/.herdr/worktrees/<repo>/<branch, slashes as dashes>.
 const slug = (branch) => branch.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
-export const worktreePath = (home, repo, branch) => `${home}/.herdr/worktrees/${repo}/${slug(branch)}`;
+export const worktreePath = (home, repo, branch) =>
+  `${home}/.herdr/worktrees/${repo}/${slug(branch)}`;
 
 const inside = (p, dir) => p === dir || p.startsWith(dir + "/");
 
@@ -34,7 +39,14 @@ export function spaceFor(path, allPaths, spaceList, paneList) {
   return spaceList.find((s) => {
     if (s.machine) return false;
     const tabs = new Set((s.tabs ?? []).map((c) => c.id));
-    const at = (paneList.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder || "").replace(/\\/g, "/");
-    return at && inside(at, path) && !allPaths.some((p) => p !== path && p.length > path.length && inside(at, p));
+    const at = (paneList.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder || "").replace(
+      /\\/g,
+      "/",
+    );
+    return (
+      at &&
+      inside(at, path) &&
+      !allPaths.some((p) => p !== path && p.length > path.length && inside(at, p))
+    );
   });
 }

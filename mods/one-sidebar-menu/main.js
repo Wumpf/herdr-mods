@@ -1,7 +1,18 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { Buffer } from "buffer";
-import { run, props, closeOverlay, notify, exec, theme, spaces, panes, shared, setShared } from "herdr";
+import {
+  run,
+  props,
+  closeOverlay,
+  notify,
+  exec,
+  theme,
+  spaces,
+  panes,
+  shared,
+  setShared,
+} from "herdr";
 
 const SPLITS = "one-sidebar.splits";
 
@@ -15,15 +26,20 @@ function launch(plan) {
     `nohup python3 -I "$dir/move.py" ${arg} >> "\${TMPDIR:-/tmp}/herdr-split.log" 2>&1 &`,
   ].join("\n");
   exec("/bin/sh", ["-c", script], { timeout: 5000 }).catch((err) =>
-    notify({ title: "Split view didn't start", body: String(err?.message ?? err), level: "error" }));
+    notify({ title: "Split view didn't start", body: String(err?.message ?? err), level: "error" }),
+  );
 }
 
 function split(ids) {
   const space = spaces().find((s) => (s.tabs ?? []).some((x) => x.id === ids[0]));
   if (!space) return;
   const all = panes();
-  const groups = (space.tabs ?? []).filter((x) => ids.includes(x.id))
-    .map((x) => ({ name: x.name, terminals: all.filter((p) => p.tab === x.id && p.terminal).map((p) => p.terminal) }))
+  const groups = (space.tabs ?? [])
+    .filter((x) => ids.includes(x.id))
+    .map((x) => ({
+      name: x.name,
+      terminals: all.filter((p) => p.tab === x.id && p.terminal).map((p) => p.terminal),
+    }))
     .filter((g) => g.terminals.length);
   const terminals = groups.flatMap((g) => g.terminals);
   if (terminals.length < 2) return;
@@ -34,13 +50,18 @@ function split(ids) {
 function separate(id) {
   const space = spaces().find((s) => (s.tabs ?? []).some((x) => x.id === id));
   if (!space) return;
-  const here = panes().filter((p) => p.tab === id && p.terminal).map((p) => p.terminal);
+  const here = panes()
+    .filter((p) => p.tab === id && p.terminal)
+    .map((p) => p.terminal);
   const key = splitKey(here);
   const records = shared(SPLITS) ?? {};
   const groups = records[key] ?? records[id] ?? [];
   const known = new Set(groups.flatMap((g) => g.terminals));
   const parts = [
-    ...groups.map((g) => ({ name: g.name, terminals: g.terminals.filter((t) => here.includes(t)) })),
+    ...groups.map((g) => ({
+      name: g.name,
+      terminals: g.terminals.filter((t) => here.includes(t)),
+    })),
     ...here.filter((t) => !known.has(t)).map((t) => ({ name: "", terminals: [t] })),
   ].filter((g) => g.terminals.length);
   const { [key]: _a, [id]: _b, ...left } = records;
@@ -57,9 +78,11 @@ function items(p) {
     const match = /^https:\/\/[^/]+\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)$/.exec(p.prUrl);
     if (!match) return [];
     const pr = { url: p.prUrl, repo: match[1], number: Number(match[2]) };
-    return ["GitHub", "Linear"].map(name => ({
-      label: "Open in " + name, icon: "branch",
-      act: () => setShared("github-prs.request", { at: Date.now(), pr, browser: name.toLowerCase() }),
+    return ["GitHub", "Linear"].map((name) => ({
+      label: "Open in " + name,
+      icon: "branch",
+      act: () =>
+        setShared("github-prs.request", { at: Date.now(), pr, browser: name.toLowerCase() }),
     }));
   }
   if (p.split) {
@@ -68,9 +91,7 @@ function items(p) {
       { label: "Rename", icon: "square-pen", act: () => run("tab.rename", { id: p.split }) },
     ];
   }
-  return [
-    { label: "Open in split view", icon: "panel-right", act: () => split(p.ids ?? []) },
-  ];
+  return [{ label: "Open in split view", icon: "panel-right", act: () => split(p.ids ?? []) }];
 }
 
 export default class OneSidebarMenu extends View {
@@ -108,19 +129,25 @@ export default class OneSidebarMenu extends View {
         cx.stop_propagation();
         cx.notify();
       })
-      .children(list.map((it, i) => h_flex()
-        .id(`osm-${i}`)
-        .h(31)
-        .px(8)
-        .gap(9)
-        .rounded(7)
-        .items_center()
-        .text_color(t.foreground)
-        .cursor_pointer()
-        .when(i === this.at, (el) => el.bg(t.selected))
-        .hover((s) => s.bg(t.hover))
-        .on_click(() => this.choose(i))
-        .child(svg(`mods/workspace-chrome/${it.icon}.svg`).size(14).flex_none().text_color(t.muted))
-        .child(div().flex_1().child(it.label))));
+      .children(
+        list.map((it, i) =>
+          h_flex()
+            .id(`osm-${i}`)
+            .h(31)
+            .px(8)
+            .gap(9)
+            .rounded(7)
+            .items_center()
+            .text_color(t.foreground)
+            .cursor_pointer()
+            .when(i === this.at, (el) => el.bg(t.selected))
+            .hover((s) => s.bg(t.hover))
+            .on_click(() => this.choose(i))
+            .child(
+              svg(`mods/workspace-chrome/${it.icon}.svg`).size(14).flex_none().text_color(t.muted),
+            )
+            .child(div().flex_1().child(it.label)),
+        ),
+      );
   }
 }
