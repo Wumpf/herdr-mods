@@ -598,7 +598,7 @@ export default class Spaces extends View {
           localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
           cx.notify();
         })
-        .when(!collapsed, el => el.child(icon))
+        .when(!collapsed, el => el.child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()).child(icon))
         .when(collapsed, el => el.child(div().relative().flex_none().child(icon).when(Boolean(m), el => el.child(badge))))
         .when(!collapsed, el => el.child(div().flex_1().truncate().child(m ?? "This computer"))
           .when(!connected && !rebuilt, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
@@ -611,8 +611,7 @@ export default class Spaces extends View {
               .child(repair?.busy ? "Connecting…" : "Connect"))))
           .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
             .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); }).child("+")))
-          .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
-          .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
+          .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim)));
       const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
         .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => run("space.new", { machine: m ?? "" }))
@@ -668,14 +667,30 @@ export default class Spaces extends View {
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)));
   }
 
-  rowLabel(name, tree, color, t, indent = tree) {
+  rowLabel(name, tree, color, t, indent = tree, foldButton = null) {
     return h_flex()
       .gap(9)
       .items_center()
       .when(Boolean(indent), el => el.pl(22))
+      .when(Boolean(foldButton), el => el.child(foldButton))
       .when(Boolean(tree), el => el.child(svg("mods/workspace-chrome/git-branch.svg").size(15).flex_none().text_color(t.muted)))
       .when(!tree, el => el.child(badge(name, color, t)))
       .child(div().flex_shrink(0).max_w(150).truncate().font_bold().text_color(t.foreground).child(name));
+  }
+
+  spaceFoldButton(w, t) {
+    if (!w.tabs?.length) return null;
+    return div().id(`fold-${w.id}`).flex_none().p(2).rounded(4).text_color(t.dim)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        this.spaceFolded.has(w.id) ? this.spaceFolded.delete(w.id) : this.spaceFolded.add(w.id);
+        localStorage.setItem("spaces.folded", JSON.stringify([...this.spaceFolded]));
+        cx.notify();
+      })
+      .child(svg(`mods/workspace-chrome/chevron-${this.spaceFolded.has(w.id) ? "right" : "down"}.svg`).size(11));
   }
 
   row({ w, i, g, tree, missing }, t) {
@@ -716,21 +731,10 @@ export default class Spaces extends View {
       })
       .on_mouse_down("right", () => this.menu(w, g))
       .child(
-        this.rowLabel(w.name, tree, color, t)
+        this.rowLabel(w.name, tree, color, t, tree, this.spaceFoldButton(w, t))
           .when(w.status === "blocked" || w.status === "done", (el) => el.child(div().size(6).rounded(3).flex_none().bg(tone(t, w.status))))
           .when(missing, el => el.child(div().text_size(11).text_color(t.dim).tooltip(w.folder).child("Folder missing")))
-          .child(g ? this.gitTail(g, tree, w.name, t, false, w.id) : div().flex_1())
-          .when((w.tabs ?? []).length > 0, (el) => el.child(div().id(`fold-${w.id}`).flex_none().p(2).rounded(4).text_color(t.dim)
-            .hover((s) => s.bg(t.hover).text_color(t.foreground))
-            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-            .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
-            .on_click((_e, cx) => {
-              cx.stop_propagation();
-              this.spaceFolded.has(w.id) ? this.spaceFolded.delete(w.id) : this.spaceFolded.add(w.id);
-              localStorage.setItem("spaces.folded", JSON.stringify([...this.spaceFolded]));
-              cx.notify();
-            })
-            .child(svg(`mods/workspace-chrome/chevron-${this.spaceFolded.has(w.id) ? "right" : "down"}.svg`).size(11)))),
+          .child(g ? this.gitTail(g, tree, w.name, t, false, w.id) : div().flex_1()),
       );
   }
 
