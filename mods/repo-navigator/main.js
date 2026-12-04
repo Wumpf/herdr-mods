@@ -7,6 +7,27 @@ import { checking, notify, focused, nextCommand, spaces, machines, panes, agents
 
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
 
+const folderName = (pane) => pane?.cwd?.split(/[\\/]/).filter(Boolean).pop();
+const withFolder = (label, pane, space) => pane?.cwd && space.folder && pane.cwd !== space.folder
+  ? label + " · " + (folderName(pane) || pane.cwd) : label;
+const agentName = (a) => a.pane_name || clean(a.title) || a.program?.name || a.address;
+
+function initialTabName(space, cells, here) {
+  if (cells.length > 1) {
+    const lead = cells.map(p => here.find(a => a.pane === p.pane)).find(Boolean) ?? here[0];
+    if (lead) return agentName(lead) + (here.length > 1 ? ` +${here.length - 1}` : "");
+    const shells = cells.filter(p => p.terminal);
+    if (!shells.length) return null;
+    const folders = [...new Set(shells.map(folderName).filter(Boolean))];
+    return folders.length ? "Shell · " + folders.join(" / ") : "Shell";
+  }
+  if (here.length === 1) return withFolder(agentName(here[0]), cells[0], space);
+  if (here.length) return "Agents";
+  if (!cells[0]?.terminal) return null;
+  const folder = folderName(cells[0]);
+  return folder ? "Shell · " + folder : "Shell";
+}
+
 function duration(ms) {
   const m = Math.floor(ms / 60000);
   if (m < 1) return "<1m";
@@ -139,6 +160,7 @@ export default class Spaces extends View {
     this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
     for (const state of Object.values(this.reconnecting)) state.busy = false;
     this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]"));
+    this.splitFolded = new Set(JSON.parse(localStorage.getItem("splits.folded") ?? "[]"));
     this.spaceFolded = new Set(JSON.parse(localStorage.getItem("spaces.folded") ?? "[]"));
     this.changed = JSON.parse(localStorage.getItem("agents.changed") ?? "{}");
     this.hovered = null;
@@ -680,17 +702,21 @@ export default class Spaces extends View {
 
   spaceFoldButton(w, t) {
     if (!w.tabs?.length) return null;
-    return div().id(`fold-${w.id}`).flex_none().p(2).rounded(4).text_color(t.dim)
+    return this.foldButton(w.id, this.spaceFolded, "spaces.folded", "space", t);
+  }
+
+  foldButton(id, folded, key, label, t) {
+    return div().id(`fold-${label}-${id}`).tooltip((folded.has(id) ? "Expand " : "Collapse ") + label).flex_none().p(2).rounded(4).text_color(t.dim)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        this.spaceFolded.has(w.id) ? this.spaceFolded.delete(w.id) : this.spaceFolded.add(w.id);
-        localStorage.setItem("spaces.folded", JSON.stringify([...this.spaceFolded]));
+        folded.has(id) ? folded.delete(id) : folded.add(id);
+        localStorage.setItem(key, JSON.stringify([...folded]));
         cx.notify();
       })
-      .child(svg(`mods/workspace-chrome/chevron-${this.spaceFolded.has(w.id) ? "right" : "down"}.svg`).size(11));
+      .child(svg(`mods/workspace-chrome/chevron-${folded.has(id) ? "right" : "down"}.svg`).size(11));
   }
 
   row({ w, i, g, tree, missing }, t) {
@@ -754,7 +780,7 @@ export default class Spaces extends View {
 
   tabLabel(tab, a) {
     if (tab?.named) return tab.name;
-    return a.pane_name || clean(a.title) || a.program?.name || a.address;
+    return agentName(a);
   }
 
   agentStatus(t, a) {
@@ -851,45 +877,46 @@ export default class Spaces extends View {
         .when(picked, (el) => el.bg(t.selected).text_color(t.foreground))
         .on_mouse_down("left", (e) => { if (e.click_count === 2 && !e.modifiers.platform && !e.modifiers.shift) run("tab.rename", { id: tab.id }); })
         .on_mouse_down("right", () => this.tabMenu(w, tab));
-      const terms = ps.filter(p => p.tab === tab.id && p.terminal);
-      const split = terms.length > 1;
-      const withFolder = (label, pane) => pane?.cwd && w.folder && pane.cwd !== w.folder
-        ? label + " · " + (pane.cwd.split(/[\\/]/).filter(Boolean).pop() || pane.cwd) : label;
+      const cells = ps.filter(p => p.tab === tab.id);
+      const terms = cells.filter(p => p.terminal);
+      const split = cells.length > 1;
+      const name = tab.named ? tab.name : initialTabName(w, cells, here) ?? tab.name;
       if (!split && here.length === 1) {
         const a = here[0];
-        return [this.agentLine(base.on_click((e, cx) => { if (!this.pick(e, w, tab, cx)) run("pane.focus", { pane: a.pane }); }), a, withFolder(this.tabLabel(tab, a), terms[0]), t)];
+        return [this.agentLine(base.on_click((e, cx) => { if (!this.pick(e, w, tab, cx)) run("pane.focus", { pane: a.pane }); }), a, name, t)];
       }
       const lead = terms[0];
-      const folder = lead?.cwd?.split(/[\\/]/).filter(Boolean).pop();
-      const shellLabel = folder ? "Shell · " + folder : "Shell";
       const plain = base
         .on_click((e, cx) => {
           if (this.pick(e, w, tab, cx)) return;
           if (!w.active) run("space.select", { id: w.id });
           run("tab.select", { id: tab.id });
         })
-        .when(!here.length && Boolean(lead), el => el.child(svg("icons/shell.svg").size(14).flex_none().text_color(t.muted)))
-        .child(div().flex_1().min_w(0).truncate().child(tab.named ? withFolder(tab.name, split ? null : lead) : split ? `${terms.length} panes` : here.length ? "Agents" : shellLabel))
+        .when(split, el => el.child(this.foldButton(tab.id, this.splitFolded, "splits.folded", "split", t)))
+        .when(!split && !here.length && Boolean(lead), el => el.child(svg("icons/shell.svg").size(14).flex_none().text_color(t.muted)))
+        .when(split, el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${cells.length} panes`)))
+        .child(div().flex_1().min_w(0).truncate().child(name))
         .when(Boolean(tab.status), (el) => el.child(div().flex_none().text_color(tone(t, tab.status)).child(glyph(tab.status))));
-      const subs = here.map((a) => this.agentLine(
-        h_flex().id(`ag-${a.address}`).h(24).flex_none().pl(paneIndent).pr(8).gap(7).items_center().rounded(6).text_size(12).cursor_pointer()
-          .text_color(a.focused ? t.foreground : t.muted)
-          .when(a.focused, (el) => el.bg(t.hover))
-          .hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => run("pane.focus", { pane: a.pane })),
-        a, withFolder(a.pane_name || clean(a.title) || a.program?.name || a.address, terms.find(p => p.pane === a.pane)), t));
-      if (split) {
-        for (const p of terms) {
-          if (here.some(a => a.pane === p.pane)) continue;
-          const dir = p.cwd?.split(/[\\/]/).filter(Boolean).pop();
-          subs.push(h_flex().id("shell-" + p.pane).h(24).flex_none().pl(paneIndent).pr(8).gap(7).items_center()
-            .rounded(6).text_size(12).cursor_pointer().text_color(p.focused ? t.foreground : t.muted)
-            .when(p.focused, el => el.bg(t.hover)).hover(s => s.bg(t.hover).text_color(t.foreground))
-            .on_click(() => run("pane.focus", { pane: p.pane }))
-            .child(svg("icons/shell.svg").size(14).flex_none().text_color(t.muted))
-            .child(div().min_w(0).truncate().child(dir ? "Shell · " + dir : "Shell")));
-        }
-      }
+      if (split && this.splitFolded.has(tab.id)) return [plain];
+      const childRow = (id, pane, focused, index) => h_flex().id(id).h(24).flex_none()
+        .pl(split ? tabIndent + 7 : paneIndent).pr(8).gap(7).items_center().rounded(6).text_size(12).cursor_pointer()
+        .text_color(focused ? t.foreground : t.muted)
+        .when(focused, el => el.bg(t.hover)).hover(s => s.bg(t.hover).text_color(t.foreground))
+        .on_click(() => run("pane.focus", { pane }))
+        .when(split, el => el.child(div().relative().w(9).h(24).flex_none()
+          .child(div().absolute().top(0).left(0).w(1).h(index === cells.length - 1 ? 12 : 24).bg(t.border))
+          .child(div().absolute().top(12).left(0).w(9).h(1).bg(t.border))));
+      const agentRow = (a, p, i) => this.agentLine(childRow("ag-" + a.address, a.pane, a.focused, i),
+        a, withFolder(agentName(a), p, w), t);
+      const subs = split ? cells.map((p, i) => {
+        const a = here.find(a => a.pane === p.pane);
+        if (a) return agentRow(a, p, i);
+        const dir = p.cwd?.split(/[\\/]/).filter(Boolean).pop();
+        const label = p.name || (p.terminal ? (dir ? "Shell · " + dir : "Shell") : p.title || p.mod);
+        return childRow("pane-" + p.pane, p.pane, p.focused, i)
+          .when(Boolean(p.terminal), el => el.child(svg("icons/shell.svg").size(14).flex_none().text_color(t.muted)))
+          .child(div().min_w(0).truncate().child(label));
+      }) : here.map((a, i) => agentRow(a, terms.find(p => p.pane === a.pane), i));
       return [plain, ...subs];
     });
   }
@@ -987,6 +1014,15 @@ export default class Spaces extends View {
     this.track(this.ags, Date.now());
     this.byTab = new Map();
     for (const a of this.ags) this.byTab.set(a.tab, [...(this.byTab.get(a.tab) ?? []), a]);
+    if (!checking()) {
+      let ps;
+      for (const space of sp) for (const tab of space.tabs ?? []) {
+        if (tab.named) continue;
+        ps ??= panes();
+        const name = initialTabName(space, ps.filter(p => p.tab === tab.id), this.byTab.get(tab.id) ?? []);
+        if (name) run("tab.rename", { id: tab.id, name });
+      }
+    }
     this.tabById = new Map(sp.flatMap((x) => x.tabs ?? []).map((x) => [x.id, x]));
     for (const id of this.picked) if (!this.tabById.has(id)) this.picked.delete(id);
     setAgentOrder([...this.ags.filter((a) => a.pinned), ...sp.flatMap((x) => (x.tabs ?? []).flatMap((x) => this.byTab.get(x.id) ?? [])).filter((a) => !a.pinned)].map((a) => a.address));

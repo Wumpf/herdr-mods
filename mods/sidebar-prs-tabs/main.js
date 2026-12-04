@@ -14,19 +14,19 @@ function find(node, id) {
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
 
-// A tab Herdr named (unnamed, or after its program) follows its agent's live
-// title, as the agents list does; a name the person gave stays.
+// Until Herdr has a saved name, show the live agent title or shell folder.
 function label(tab, lead) {
+  if (tab.named) return tab.name;
   const prog = lead?.program?.name;
   const folder = lead?.cwd?.split(/[\\/]/).filter(Boolean).pop();
   const shellLabel = folder ? "Shell · " + folder : "Shell";
-  const base = tab.named ? tab.name : lead?.program?.agent ? prog : shellLabel;
+  const base = lead?.program?.agent ? prog : shellLabel;
   if (!lead?.program?.agent) return base;
   const live = clean(lead.title);
   // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
   const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
   const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
-  return (tab.name === prog || !tab.named) && telling ? live : base;
+  return telling ? live : base;
 }
 
 export default class Tabs extends View {
