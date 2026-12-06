@@ -1,7 +1,8 @@
 import { exec, spaces, panes, terminals, run, shared, setShared } from "herdr";
 
 import { checkoutUsage } from "./checkout-usage.js";
-import { samePath } from "./paths.js";
+import { checkoutResolver } from "./checkout-id.js";
+import { exactPath } from "./paths.js";
 
 async function git(cwd, args, on, timeout) {
   const r = await exec("git", args, { cwd, on, ...(timeout === undefined ? {} : { timeout }) });
@@ -88,6 +89,8 @@ export async function inspect(tree, pr) {
     if (r.code) throw Error(r.stderr.trim() || `Cannot check ${args[0]}`);
     return r.stdout;
   };
+  if ((await git("rev-parse", "--show-prefix")).replace(/\r?\n$/, "") !== "")
+    throw Error("The selected directory is no longer a worktree root.");
   const ref = (await git("rev-parse", "--abbrev-ref", "HEAD")).trim();
   if (ref !== (tree.branch === "(detached)" ? "HEAD" : tree.branch))
     throw Error("Checkout branch changed");
@@ -110,7 +113,12 @@ export async function inspect(tree, pr) {
       if (line[1] !== " ") groups.Unstaged.push(path);
     }
   }
-  const { linked, inUse } = checkoutUsage(tree.path, spaces(), panes());
+  const { linked, inUse, unknown } = await checkoutUsage(
+    tree.path,
+    spaces(),
+    panes(),
+    checkoutResolver(exec),
+  );
   let commits = "",
     extra = false;
   if (!pr)
@@ -137,11 +145,13 @@ export async function inspect(tree, pr) {
   }
   const { mods, unpushed } = await submodules(tree.path);
   const dirty = groups.Staged.length || groups.Unstaged.length || groups.Untracked.length;
-  const blocked = inUse
-    ? "Another Herdr space uses this checkout."
-    : pr && dirty
-      ? "Commit, stash, or move the listed work before removing."
-      : "";
+  const blocked = unknown
+    ? "Cannot verify which checkout a local space or terminal uses."
+    : inUse
+      ? "Another Herdr space uses this checkout."
+      : pr && dirty
+        ? "Commit, stash, or move the listed work before removing."
+        : "";
   const review = !!(
     dirty ||
     groups.Ignored.length ||
@@ -168,7 +178,7 @@ export function enqueue(jobs) {
   const waiting = queue();
   setShared(queueKey, [
     ...waiting,
-    ...jobs.filter((j) => !waiting.some((w) => samePath(w.tree.path, j.tree.path))),
+    ...jobs.filter((j) => !waiting.some((w) => exactPath(w.tree.path) === exactPath(j.tree.path))),
   ]);
 }
 
@@ -176,13 +186,15 @@ export async function remove(job, cx) {
   const { tree, repo, pr, check } = job;
   const r = await exec("git", ["--git-dir", repo, "worktree", "list", "--porcelain", "-z"]);
   const records = r.stdout.split("\0\0").map((entry) => entry.split("\0"));
-  const matches = records.filter(
-    ([field]) => field.startsWith("worktree ") && samePath(field.slice(9), tree.path),
-  );
-  const [record] = matches;
+  const paths = records
+    .filter(([field]) => field.startsWith("worktree "))
+    .map(([field]) => field.slice(9));
+  const path = await checkoutResolver(exec).resolve(tree.path, paths, true);
+  const record = records.find(([field]) => field === "worktree " + path);
   if (
     r.code ||
-    matches.length !== 1 ||
+    !path ||
+    !record ||
     record === records[0] ||
     record.some((f) => /^locked(?: |$)/.test(f))
   )
@@ -192,7 +204,11 @@ export async function remove(job, cx) {
     if (!current || ["id", "state", "headRefOid"].some((k) => pr[k] !== current[k]))
       throw Error("PR changed. Review it again.");
   }
-  const fresh = await inspect(tree, pr);
+  const verifiedTree = { ...tree, path };
+  const common = await git(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  if (!common.ok || exactPath(common.out) !== exactPath(repo))
+    throw Error("Worktree repository changed. Worktree kept.");
+  const fresh = await inspect(verifiedTree, pr);
   // Shared state can reorder object keys. Compare values, not insertion order.
   const keys = [
     ...new Set([...Object.keys(fresh), ...Object.keys(fresh.groups), "id", "name"]),
@@ -220,7 +236,7 @@ export async function remove(job, cx) {
       if (Date.now() >= deadline) throw Error("The space is still running. Worktree kept.");
       await cx.sleep(50);
     }
-    const stopped = await inspect(tree, pr);
+    const stopped = await inspect(verifiedTree, pr);
     if (
       JSON.stringify(stopped, keys) !==
       JSON.stringify({ ...check, linked: [], review: stopped.review }, keys)

@@ -12,6 +12,11 @@ function spelling(path, windows) {
 }
 
 // Keys are for comparison only. Keep the original path for display and Git.
+export function exactPath(path, machine) {
+  if (!path) return "";
+  return spelling(path, windowsPath(path, machine));
+}
+
 export function pathKey(path, machine) {
   if (!path) return "";
   const windows = windowsPath(path, machine);

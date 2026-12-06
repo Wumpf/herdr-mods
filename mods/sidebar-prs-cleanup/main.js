@@ -1,7 +1,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, settings, theme, closeOverlay, exec } from "herdr";
-import { samePath } from "./paths.js";
+import { checkoutResolver } from "./checkout-id.js";
 import { inspect, pullRequest, enqueue } from "./removal.js";
 
 export default class Cleanup extends View {
@@ -35,7 +35,8 @@ export default class Cleanup extends View {
           );
           if (info.code) throw Error(info.stderr);
           const [repo, path, branch] = info.stdout.trimEnd().split(/\r?\n/);
-          if (p.exact && !samePath(path, p.folder)) throw Error("The selected worktree has moved.");
+          if (p.exact && !(await checkoutResolver(exec).resolve(p.folder, [path], true)))
+            throw Error("The selected worktree has moved.");
           this.repo = repo;
           trees = [{ path, branch: branch === "HEAD" ? "(detached)" : branch }];
         } catch (e) {

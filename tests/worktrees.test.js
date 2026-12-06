@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, mkdir, writeFile, rm, realpath } from "node:fs/promises";
+import { access, mkdtemp, mkdir, writeFile, rm, realpath, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -25,6 +25,7 @@ for (const mod of ["github-prs/lib", "repo-navigator", "sidebar-prs-cleanup", "s
 
 for (const mod of ["github-prs/lib", "repo-navigator", "sidebar-prs-cleanup"]) {
   const { inside } = await import(`../mods/${mod}/paths.js`);
+  const { checkoutResolver } = await import(`../mods/${mod}/checkout-id.js`);
   const { checkoutUsage } = await import(`../mods/${mod}/checkout-usage.js`);
   test(`${mod}: checkout boundaries`, () => {
     assert(inside("D:/Dev/One Repo", "D:\\"));
@@ -36,7 +37,7 @@ for (const mod of ["github-prs/lib", "repo-navigator", "sidebar-prs-cleanup"]) {
     assert(!inside("//Dev/src", "//dev", "unix-host"));
     assert(!inside("/Dev/src", "/dev"));
   });
-  test(`${mod}: a visiting local pane blocks cleanup`, () => {
+  test(`${mod}: a visiting local pane blocks cleanup`, async () => {
     const spaces = [
       { id: "s1", name: "repo", folder: "D:\\DEV\\Repo\\", tabs: [] },
       { id: "s2", folder: "D:/elsewhere", tabs: [{ id: "t" }] },
@@ -44,15 +45,51 @@ for (const mod of ["github-prs/lib", "repo-navigator", "sidebar-prs-cleanup"]) {
     ];
     const visiting = { tab: "t", cwd: "D:\\Dev\\Repo\\src" };
     const remote = { tab: "remote", cwd: visiting.cwd };
-    const usage = (panes) => checkoutUsage("D:/Dev/Repo", spaces, panes);
-    assert.deepEqual(usage([visiting, remote]), {
+    const resolver = checkoutResolver((_program, _args, { cwd }) => {
+      if (/repo(?:[\\\\/]|$)/i.test(cwd))
+        return { code: 0, stdout: "D:/Dev/Repo\nD:/git/worktrees/repo\n\n" };
+      return { code: 128, stderr: "not a git repository" };
+    });
+    const usage = (panes) => checkoutUsage("D:/Dev/Repo", spaces, panes, resolver);
+    assert.deepEqual(await usage([visiting, remote]), {
       linked: [{ id: "s1", name: "repo" }],
       inUse: true,
+      unknown: false,
     });
-    assert.equal(usage([remote, { ...visiting, cwd: "D:/Dev/Repo-old" }]).inUse, false);
+    assert.equal((await usage([remote, { ...visiting, cwd: "D:/Dev/Repo-old" }])).inUse, false);
     assert.deepEqual(localPanes(spaces, [visiting, remote]), [visiting]);
   });
 }
+
+test("checkout identity distinguishes case-only siblings and fails closed on unknown", async () => {
+  const { checkoutResolver } = await import("../mods/github-prs/lib/checkout-id.js");
+  const paths = ["D:/dev/Repo", "D:/dev/repo"];
+  const resolver = checkoutResolver((_program, _args, { cwd }) => {
+    if (cwd === "D:/dev/Repo/src")
+      return { code: 0, stdout: paths[0] + "\nD:/git/worktrees/Upper\nsrc/\n" };
+    if (cwd === "D:/dev/repo")
+      return { code: 0, stdout: paths[1] + "\nD:/git/worktrees/Lower\n\n" };
+    if (cwd === "D:/dev/Repo")
+      return { code: 0, stdout: paths[0] + "\nD:/git/worktrees/Upper\n\n" };
+    if (cwd === "/Users/me/repo")
+      return { code: 0, stdout: "/Users/me/Repo\n/Users/me/Repo/.git\n\n" };
+    return { code: 1, stderr: "Access denied" };
+  });
+  const spaces = [
+    { id: "lower", folder: paths[1] },
+    { id: "upper", folder: paths[0] },
+  ];
+  assert.equal((await spaceFor(paths[0], paths, spaces, [], resolver)).id, "upper");
+  assert.equal(await resolver.resolve("D:/dev/Repo/src", paths), paths[0]);
+  assert.equal(await resolver.resolve("D:/dev/Repo/src", paths, true), null);
+  assert.equal(await resolver.contains(paths[1], paths[0]), false);
+  assert.equal(await resolver.contains("/Users/me/repo", "/Users/me/Repo"), true);
+  assert.equal(await resolver.contains("D:/unknown", paths[0]), undefined);
+  assert.deepEqual(
+    await removalTarget(paths[0], [{ id: "?", folder: "D:/unknown" }], [], resolver),
+    { blocked: true },
+  );
+});
 
 test("relative paths keep the spelling Git expects", () => {
   assert.equal(relativeToFolder("c:\\REPO\\src\\Index.JS", "C:/Repo"), "src/Index.JS");
@@ -63,14 +100,19 @@ test("relative paths keep the spelling Git expects", () => {
   assert.equal(relativeToFolder("/repo-old/src", "/repo"), null);
 });
 
-test("removal stays on the selected checkout after its terminal changes directory", () => {
+test("removal stays on the selected checkout after its terminal changes directory", async () => {
+  const { checkoutResolver } = await import("../mods/github-prs/lib/checkout-id.js");
+  const resolver = checkoutResolver((_, __, { cwd }) => ({
+    code: 0,
+    stdout: `${cwd}\n${cwd}/.git\n\n`,
+  }));
   const space = { id: "s1", folder: "/work/a", tabs: [{ id: "t1" }] };
   const away = { tab: "t1", cwd: "/work/b" };
-  assert.deepEqual(removalTarget("/work/a", [space], [away]), {
+  assert.deepEqual(await removalTarget("/work/a", [space], [away], resolver), {
     dialog: { action: "remove", space: "s1", folder: "/work/a" },
   });
-  assert.deepEqual(removalTarget("/work/b", [space], [away]), { blocked: true });
-  assert.deepEqual(removalTarget("/work/c", [space], [away]), { dialog: null });
+  assert.deepEqual(await removalTarget("/work/b", [space], [away], resolver), { blocked: true });
+  assert.deepEqual(await removalTarget("/work/c", [space], [away], resolver), { dialog: null });
 });
 
 test("Windows with WSL probes and searches the distribution's filesystem", async () => {
@@ -152,14 +194,41 @@ test("probe real folders and discover a main checkout from a linked checkout", a
     JSON.stringify(found),
   );
   assert(samePath(await mainCheckout(linked, "Acme/Repo", git, new Set()), main));
+  const alias = join(root, "linked alias");
+  await symlink(linked, alias, process.platform === "win32" ? "junction" : "dir");
   const trees = parseWorktrees(git(main, ["worktree", "list", "--porcelain", "-z"]).out);
   assert(trees.some(({ path }) => samePath(path, linked)));
-  assert.equal(
-    spaceFor(
+  const { checkoutResolver } = await import("../mods/github-prs/lib/checkout-id.js");
+  const resolver = checkoutResolver(exec);
+  assert(
+    samePath(
+      await resolver.resolve(
+        alias,
+        trees.map((t) => t.path),
+        true,
+      ),
       linked,
-      trees.map((t) => t.path),
-      [{ id: "local", folder: linked }],
-      [],
+    ),
+  );
+  assert.equal(await resolver.contains(alias, linked), true);
+  const differentCase = join(root, "LINKED CHECKOUT");
+  if (
+    await access(differentCase).then(
+      () => true,
+      () => false,
+    )
+  )
+    assert.equal(await resolver.contains(differentCase, linked), true);
+  assert.equal(await resolver.contains(main, linked), false);
+  assert.equal(
+    (
+      await spaceFor(
+        linked,
+        trees.map((t) => t.path),
+        [{ id: "local", folder: linked }],
+        [],
+        resolver,
+      )
     ).id,
     "local",
   );

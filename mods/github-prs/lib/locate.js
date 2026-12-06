@@ -1,5 +1,5 @@
 import { nativeWindows } from "./directory.js";
-import { pathKey } from "./paths.js";
+import { exactPath } from "./paths.js";
 import { slugFromRemote } from "./repo.js";
 
 export function localPanes(spaces, panes) {
@@ -10,8 +10,8 @@ export function localPanes(spaces, panes) {
 }
 
 export async function mainCheckout(folder, slug, git, seen) {
-  if (!folder || seen.has(pathKey(folder))) return null;
-  seen.add(pathKey(folder));
+  if (!folder || seen.has(exactPath(folder))) return null;
+  seen.add(exactPath(folder));
   try {
     const origin = await git(folder, ["remote", "get-url", "origin"]);
     if (!origin.ok || slugFromRemote(origin.out) !== slug.toLowerCase()) return null;

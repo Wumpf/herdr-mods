@@ -1,6 +1,7 @@
 // Herdr owns space order. Git adds row details and a separate checkout picker.
 
-import { folderName as base, inside, pathKey, samePath } from "./paths.js";
+import { checkoutResolver } from "./checkout-id.js";
+import { exactPath, folderName as base, inside, samePath } from "./paths.js";
 import { directoryState } from "./directory.js";
 import { moveTabs, requestKey } from "./split.js";
 import { queueKey, queue, remove } from "./removal.js";
@@ -252,12 +253,12 @@ export default class Spaces extends View {
     cx.timer.every(5000, (cx) => this.refreshPrs(cx));
     this.foldedWorktreeRepos = new Set(
       JSON.parse(localStorage.getItem("worktrees.foldedRepos") ?? "[]").map((repo) =>
-        pathKey(repo),
+        exactPath(repo),
       ),
     );
     this.repoDirs = new Map(
       JSON.parse(localStorage.getItem("worktree.repos") || "[]").map((repo) => [
-        pathKey(repo),
+        exactPath(repo),
         repo,
       ]),
     );
@@ -282,7 +283,7 @@ export default class Spaces extends View {
       } finally {
         setShared(
           queueKey,
-          queue().filter((j) => !samePath(j.tree.path, job.tree.path)),
+          queue().filter((j) => exactPath(j.tree.path) !== exactPath(job.tree.path)),
         );
         this.removing = null;
         this.scanTrees(cx);
@@ -326,7 +327,7 @@ export default class Spaces extends View {
         for (const [repo, trees] of this.worktrees)
           this.worktrees.set(
             repo,
-            trees.filter((tree) => !samePath(tree.path, change.path)),
+            trees.filter((tree) => exactPath(tree.path) !== exactPath(change.path)),
           );
         this.scanTrees(cx);
       }
@@ -465,6 +466,7 @@ export default class Spaces extends View {
       );
       for (const repo of this.watching) if (!used.has(repo)) this.watching.delete(repo);
       this.refreshing = false;
+      await this.resolvePicker();
       cx.notify();
     });
   }
@@ -566,7 +568,7 @@ export default class Spaces extends View {
       if (top.code !== 0 || common.code !== 0 || !top.stdout.trim() || !common.stdout.trim())
         throw new Error("Git paths unavailable");
       const reported = common.stdout.trim();
-      const repo = on ? reported : (this.repoDirs.get(pathKey(reported)) ?? reported);
+      const repo = on ? reported : (this.repoDirs.get(exactPath(reported)) ?? reported);
       const name =
         base(repo, on) === ".git"
           ? base(repo.slice(0, -5), on)
@@ -589,8 +591,8 @@ export default class Spaces extends View {
       }
       info.root = top.stdout.trim();
       this.git[key] = info;
-      if (!on && repo && !this.repoDirs.has(pathKey(repo))) {
-        this.repoDirs.set(pathKey(repo), repo);
+      if (!on && repo && !this.repoDirs.has(exactPath(repo))) {
+        this.repoDirs.set(exactPath(repo), repo);
         localStorage.setItem("worktree.repos", JSON.stringify([...this.repoDirs.values()]));
         this.scanTrees(cx);
       }
@@ -690,6 +692,7 @@ export default class Spaces extends View {
           }
           this.worktrees.set(repo, trees);
         }
+        await this.resolvePicker();
       } finally {
         this.scanningTrees = false;
         cx.notify();
@@ -714,32 +717,44 @@ export default class Spaces extends View {
     );
   }
 
+  // Probe aliases outside render. A later refresh must not inherit stale matches.
+  async resolvePicker() {
+    const refresh = (this.pickerRefresh = (this.pickerRefresh ?? 0) + 1);
+    const paths = [...this.worktrees.values()].flatMap((trees) => trees.map((t) => t.path));
+    const resolver = checkoutResolver(exec);
+    const targets = new Map();
+    const ps = panes();
+    for (const { w, g, missing } of this.spaceRows(ps)) {
+      if (w.machine || missing) continue;
+      const dir = place(w, ps);
+      const direct = paths.find((p) => exactPath(p) === exactPath(dir));
+      const path = direct ?? (g?.root && (await resolver.resolve(g.root, paths)));
+      if (refresh !== this.pickerRefresh) return;
+      if (path && (!targets.has(path) || w.active)) targets.set(path, { id: w.id, dir });
+    }
+    this.pickerTargets = targets;
+  }
+
   worktreePicker(t) {
     const repos = [...this.worktrees]
       .filter(([, trees]) => trees.length)
       .sort(([a], [b]) => a.localeCompare(b));
     if (!repos.length) return [div().p(8).text_color(t.dim).child("No local checkouts found.")];
     const rows = [];
-    const paths = repos
-      .flatMap(([, trees]) => trees.map((tree) => tree.path))
-      .sort((a, b) => pathKey(b).length - pathKey(a).length);
+    const targets = this.pickerTargets ?? new Map();
     const ps = panes();
-    const targets = new Map();
-    for (const r of this.spaceRows(ps)) {
-      const w = r.w;
-      if (w.machine || r.missing) continue;
-      const dir = place(w, ps);
-      const path = paths.find((p) => inside(dir, p));
-      if (!path) continue;
-      if (!targets.has(path) || w.active) targets.set(path, w);
-    }
+    const current = new Map(
+      spaces()
+        .filter((w) => !w.machine)
+        .map((w) => [w.id, place(w, ps)]),
+    );
     const jobs = queue();
     for (const [repo, trees] of repos) {
       const name = base(base(repo) === ".git" ? repo.slice(0, -5) : repo).replace(/\.git$/, "");
-      const busy = jobs.some((j) => samePath(j.repo, repo));
+      const busy = jobs.some((j) => exactPath(j.repo) === exactPath(repo));
       const single = trees.length === 1;
       if (!single) {
-        const folded = this.foldedWorktreeRepos.has(pathKey(repo));
+        const folded = this.foldedWorktreeRepos.has(exactPath(repo));
         rows.push(
           h_flex()
             .id("worktree-repo-" + repo)
@@ -763,8 +778,8 @@ export default class Spaces extends View {
               });
             })
             .on_click((_e, cx) => {
-              if (folded) this.foldedWorktreeRepos.delete(pathKey(repo));
-              else this.foldedWorktreeRepos.add(pathKey(repo));
+              if (folded) this.foldedWorktreeRepos.delete(exactPath(repo));
+              else this.foldedWorktreeRepos.add(exactPath(repo));
               localStorage.setItem(
                 "worktrees.foldedRepos",
                 JSON.stringify([...this.foldedWorktreeRepos]),
@@ -810,13 +825,15 @@ export default class Spaces extends View {
         if (folded) continue;
       }
       for (const { path, branch, removable } of trees) {
-        const removing = jobs.some((j) => samePath(j.tree.path, path));
-        const target = targets.get(path);
+        const removing = jobs.some((j) => exactPath(j.tree.path) === exactPath(path));
+        const cached = targets.get(path);
+        const target =
+          cached && exactPath(current.get(cached.id)) === exactPath(cached.dir) ? cached : null;
         const git = { name, repo: JSON.stringify([null, repo]), branch };
         const pr = this.prs.get(JSON.stringify([git.repo, branch]))?.pr;
         const prUrl = pr?.headRefName === branch ? pr.url : null;
         const action = removing
-          ? samePath(this.removing, path)
+          ? exactPath(this.removing) === exactPath(path)
             ? "Removing…"
             : "Queued…"
           : target
@@ -877,7 +894,10 @@ export default class Spaces extends View {
             .text_color(t.dim)
             .truncate()
             .child(
-              r.w.name + (samePath(job.tree.path, this.removing) ? " · Removing…" : " · Queued…"),
+              r.w.name +
+                (exactPath(job.tree.path) === exactPath(this.removing)
+                  ? " · Removing…"
+                  : " · Queued…"),
             ),
         ];
       if (collapsed) return [this.compact(r, t)];

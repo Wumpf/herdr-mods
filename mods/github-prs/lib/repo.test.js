@@ -1,5 +1,6 @@
 // Run: node lib/repo.test.js
 import assert from "node:assert";
+import { checkoutResolver } from "./checkout-id.js";
 import {
   slugFromRemote,
   parseWorktrees,
@@ -27,9 +28,20 @@ assert.deepEqual(wts, [
 
 assert.equal(branchFor({ number: 7, headRef: "feat/x", cross: false }), "feat/x");
 assert.equal(branchFor({ number: 7, headRef: "main", cross: true }), "pr-7");
-assert.equal(
-  worktreePath("/h", "widgets", "ISSUE-1/fix it"),
-  "/h/.herdr/worktrees/widgets/ISSUE-1-fix-it",
+const path = (branch, repo = "widgets", pr = { repo: "acme/widgets", number: 7 }) =>
+  worktreePath("/h", repo, branch, pr);
+assert.match(
+  path("ISSUE-1/fix it"),
+  /^\/h\/\.herdr\/worktrees\/repo-widgets\/pr-7-ISSUE-1-fix-it-[a-f0-9]{20}$/,
+);
+assert.notEqual(path("feature/a"), path("feature-a"));
+assert.notEqual(path("Feature-a").toLowerCase(), path("feature-a").toLowerCase());
+assert.notEqual(path("main"), path("main", "widgets", { repo: "other/widgets", number: 7 }));
+assert.match(path("NUL", "CON"), /\/repo-CON\/pr-7-NUL-[a-f0-9]+$/);
+assert(
+  path("x".repeat(1000), "x".repeat(1000))
+    .split("/")
+    .every((part) => part.length < 80),
 );
 
 const spaces = [
@@ -42,9 +54,13 @@ const panes = [
   { tab: "t2", cwd: "/w/x/sub" },
 ];
 const all = ["/r/main", "/w/x"];
-assert.equal(spaceFor("/w/x", all, spaces, panes).id, "s2"); // pane inside the worktree
-assert.equal(spaceFor("/r/main", all, spaces, panes).id, "s1");
-assert.equal(spaceFor("/w/feat", all, spaces, panes), undefined); // no space open: caller makes one
+const resolver = checkoutResolver((_program, _args) => ({
+  code: 0,
+  stdout: `/w/x\n/git/x\nsub/\n`,
+}));
+assert.equal((await spaceFor("/w/x", all, spaces, panes, resolver)).id, "s2"); // pane inside the worktree
+assert.equal((await spaceFor("/r/main", all, spaces, panes, resolver)).id, "s1");
+assert.equal(await spaceFor("/w/feat", all, spaces, panes, resolver), undefined); // no space open: caller makes one
 assert.equal(folderName("D:\\Dev\\My Repo\\"), "My Repo");
 assert.equal(inside("d:\\dev\\My Repo\\src", "D:/Dev/My Repo/"), true);
 assert.equal(inside("D:\\dev\\repo-two", "D:/dev/repo"), false);
