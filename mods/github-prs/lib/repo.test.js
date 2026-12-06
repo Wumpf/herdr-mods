@@ -1,6 +1,14 @@
 // Run: node lib/repo.test.js
 import assert from "node:assert";
-import { slugFromRemote, parseWorktrees, branchFor, worktreePath, spaceFor } from "./repo.js";
+import {
+  slugFromRemote,
+  parseWorktrees,
+  folderName,
+  inside,
+  branchFor,
+  worktreePath,
+  spaceFor,
+} from "./repo.js";
 
 assert.equal(slugFromRemote("git@github.com:Acme/widgets.git"), "acme/widgets");
 assert.equal(slugFromRemote("https://github.com/o/r"), "o/r");
@@ -37,4 +45,11 @@ const all = ["/r/main", "/w/x"];
 assert.equal(spaceFor("/w/x", all, spaces, panes).id, "s2"); // pane inside the worktree
 assert.equal(spaceFor("/r/main", all, spaces, panes).id, "s1");
 assert.equal(spaceFor("/w/feat", all, spaces, panes), undefined); // no space open: caller makes one
+assert.equal(folderName("D:\\Dev\\My Repo\\"), "My Repo");
+assert.equal(inside("d:\\dev\\My Repo\\src", "D:/Dev/My Repo/"), true);
+assert.equal(inside("D:\\dev\\repo-two", "D:/dev/repo"), false);
+assert.equal(inside("/Dev/src", "/dev"), false);
+assert.deepEqual(parseWorktrees("worktree D:/dev/repo\r\nbranch refs/heads/main\r\n\r\n"), [
+  { path: "D:/dev/repo", branch: "main" },
+]);
 console.log("ok");

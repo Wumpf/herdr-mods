@@ -26,6 +26,7 @@ import {
   closeOverlay,
   knownAgents,
   pickFolder,
+  window,
   spaces,
 } from "herdr";
 import { parseList, summarize } from "./lib/model.js";
@@ -1068,8 +1069,13 @@ export default class GithubPrs extends View {
       this.touch(cx);
       if (req.browser) {
         const path = `${req.pr.repo}/pull/${req.pr.number}`;
-        const url = req.browser === "linear" ? `linear://review/${path}` : req.pr.url;
-        exec("open", [url]).catch(() => {});
+        if (req.browser !== "linear") cx.open_url(req.pr.url);
+        else if (/^[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(path)) {
+          const url = `linear://review/${path}`;
+          if (window()?.platform === "windows")
+            exec("rundll32.exe", ["url.dll,FileProtocolHandler", url]).catch(() => {});
+          else exec("open", [url]).catch(() => {});
+        }
       } else openPr(req.pr, req.agent);
     }
     if (this.docked) return this.panel === "settings" ? this.settings(theme()) : this.card(theme());

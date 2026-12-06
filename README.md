@@ -45,13 +45,11 @@ Existing links to this clone are left alone. If a destination already exists, co
 
 On Windows, the default destination is `$HOME\.config\herdr-app`. Set `$env:HERDR_APP_HOME` before running the installer if Herdr uses a different directory.
 
-### Windows portability notes
+### Remaining Windows limitations
 
-The installer links the same files on both systems; it does not translate shortcuts or commands.
-
-- `example-config/keys.json` uses `cmd-*` shortcuts and macOS actions such as `app.hide_others`. Use the layout switcher in the UI if the shortcut does not work. The settings, theme, and workbench layout have no apparent host-specific paths.
-- `github-prs` runs `sh` helpers and needs authenticated `gh` on Herdr’s PATH. Its browser fallback uses `open`. `sidebar-prs-menu` uses `/usr/bin/open` for PR links, Finder, and VS Code. Installing Git alone does not provide those macOS actions.
+- `example-config/keys.json` uses `cmd-*` shortcuts and macOS actions such as `app.hide_others`. Use the layout switcher in the UI if the shortcut does not work.
+- `github-prs` runs `sh` helpers and needs authenticated `gh` on Herdr’s PATH.
 - `one-sidebar-menu` launches split operations through `/bin/sh`, `nohup`, and `python3`; its helper falls back to the macOS Herdr app bundle when `herdr-app` is not on PATH.
-- `repo-navigator` checks directories with `/bin/test`; it and `github-prs` also split local paths on `/`, which can misread Windows paths. `reviewer` uses `/dev/null` for its empty-tree fallback. Check these flows before relying on them on Windows.
+- `repo-navigator` checks directories with `/bin/test`; some of its worktree comparisons still expect `/`. `reviewer` uses `/dev/null` for its empty-tree fallback. Check these flows before relying on them on Windows.
 
 Edit the config and mods in this clone. To check a mod, run `herdr-app check mods/<name>`. To uninstall, unlink the installed entries and restore any originals from the backup directory printed by the installer.

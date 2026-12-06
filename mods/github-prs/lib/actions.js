@@ -11,7 +11,7 @@ import {
   shared,
   setShared,
 } from "herdr";
-import { branchFor, parseWorktrees, spaceFor, worktreePath } from "./repo.js";
+import { branchFor, folderName, inside, parseWorktrees, spaceFor, worktreePath } from "./repo.js";
 
 const MOD = "github-prs";
 export const KEY_PREFS = `${MOD}.prefs`;
@@ -86,7 +86,7 @@ export async function openPr(pr, agent) {
 
     let at = wts.find((w) => w.branch === branch);
     if (!at) {
-      const path = worktreePath(home(), main.split("/").pop(), branch);
+      const path = worktreePath(home(), folderName(main), branch);
       notify({ title: `Checking out ${label}`, body: path, level: "info", timeout: 5000 });
       // A half-made worktree from an interrupted attempt is finished, not duplicated.
       if (!wts.some((w) => w.path === path)) {
@@ -113,11 +113,7 @@ export async function openPr(pr, agent) {
     const running =
       agent?.key &&
       panes().find(
-        (p) =>
-          p.terminal &&
-          p.program?.key === agent.key &&
-          p.cwd &&
-          (p.cwd === at.path || p.cwd.startsWith(at.path + "/")),
+        (p) => p.terminal && p.program?.key === agent.key && p.cwd && inside(p.cwd, at.path),
       );
     if (running) return run("agent.focus", { terminal: running.terminal });
     const space = spaceFor(

@@ -13,6 +13,7 @@ import {
   theme,
   keys,
   terminals,
+  window,
   spaces,
   panes,
   agents,
@@ -47,6 +48,38 @@ function worktreeItems(folder) {
 
 function vscode(path) {
   return ["Open in VS Code", "vscode.open", { path }];
+}
+
+function launchLocal(action, { path, url }, platform) {
+  if (platform === "windows") {
+    // Pass the folder as cwd, never as PowerShell source.
+    if (action === "vscode.open")
+      return exec(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-Command",
+          "$ErrorActionPreference = 'Stop'; & (Get-Command code.cmd -CommandType Application).Source .; exit $LASTEXITCODE",
+        ],
+        { cwd: path },
+      );
+    if (action === "finder.reveal")
+      return exec(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-Command",
+          `Start-Process explorer.exe -ArgumentList ('/select,"' + (Get-Location).Path + '"')`,
+        ],
+        { cwd: path },
+      );
+  }
+  if (action === "vscode.open") return exec("/usr/bin/open", ["-b", "com.microsoft.VSCode", path]);
+  if (action === "finder.reveal") return exec("/usr/bin/open", ["-R", path]);
+  if (!/^linear:\/\/review\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(url))
+    throw new Error("Invalid PR link");
+  if (platform === "windows") return exec("rundll32.exe", ["url.dll,FileProtocolHandler", url]);
+  return exec("/usr/bin/open", [url]);
 }
 
 function prItems(url) {
@@ -157,7 +190,11 @@ function items(p, git) {
             ? ["Focus space", "space.select", { id: tg.space }]
             : ["Open as space", "space.new", { folder: tg.path, machine: "" }],
           vscode(tg.path),
-          ["Reveal in Finder", "finder.reveal", { path: tg.path }],
+          [
+            window()?.platform === "windows" ? "Reveal in Explorer" : "Reveal in Finder",
+            "finder.reveal",
+            { path: tg.path },
+          ],
         ],
         prItems(p.prUrl),
         [
@@ -284,20 +321,19 @@ export default class Menu extends View {
       closeOverlay(props()?.overlay);
       return;
     }
+    if (it[1] === "pr.open" && /^https?:\/\//i.test(it[2].url)) {
+      cx.open_url(it[2].url);
+      closeOverlay(props()?.overlay);
+      return;
+    }
     if (["pr.open", "vscode.open", "finder.reveal"].includes(it[1])) {
+      const platform = window()?.platform;
       const finder = it[1] === "finder.reveal";
       const editor = it[1] === "vscode.open";
       const overlay = props()?.overlay;
       cx.spawn(async () => {
         try {
-          const r = await exec(
-            "/usr/bin/open",
-            editor
-              ? ["-b", "com.microsoft.VSCode", it[2].path]
-              : finder
-                ? ["-R", it[2].path]
-                : [it[2].url],
-          );
+          const r = await launchLocal(it[1], it[2], platform);
           if (r.code !== 0) throw new Error(r.stderr);
         } catch (err) {
           notify({
