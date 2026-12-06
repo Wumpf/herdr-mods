@@ -47,10 +47,10 @@ Existing links to this clone are left alone. If a destination already exists, co
 
 On Windows, the default destination is `$HOME\.config\herdr-app`. Set `$env:HERDR_APP_HOME` before running the installer if Herdr uses a different directory.
 
+The PR panel needs an authenticated GitHub CLI (`gh`). Pinning an account uses Windows PowerShell on native Windows or Perl on macOS and WSL; following the active account needs only `gh`. Avatars use `curl`; without it the panel shows initials. Split and separate run in the Workbench sidebar and do not need Python.
+
 ### Remaining Windows limitations
 
-- `github-prs` runs `sh` helpers and needs authenticated `gh` on Herdr’s PATH.
-- `one-sidebar-menu` launches split operations through `/bin/sh`, `nohup`, and `python3`; its helper falls back to the macOS Herdr app bundle when `herdr-app` is not on PATH.
 - `reviewer` uses `/dev/null` for its empty-tree fallback. Check root-commit diffs before relying on them on Windows.
 
 Edit the config and mods in this clone. To check a mod, run `herdr-app check mods/<name>`. To uninstall, unlink the installed entries and restore any originals from the backup directory printed by the installer.

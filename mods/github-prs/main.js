@@ -1,7 +1,7 @@
 // GitHub PRs: what needs your attention, in the status bar; a hover card with every PR involving
 // you. Click a PR to open it in a browser, a terminal or a coding agent, in the folder where its
 // branch is checked out (a worktree is made when there's none). Worktrees of finished PRs are
-// offered for cleanup. Data comes from helpers/prs.sh (your own `gh` login); no token is read here.
+// offered for cleanup. Data comes from your own `gh` login; no token is read here.
 //
 // The same mod is also the click menu: opened as a popup, `props().pr` is set and it draws that.
 import { View, div, svg, image } from "gpui-kit";
@@ -29,12 +29,16 @@ import {
   window,
   spaces,
 } from "herdr";
+import { platform } from "process";
+import { readFile, unlink } from "fs/promises";
+import { accountArgs, prArgs } from "./lib/github.js";
 import { samePath } from "./lib/paths.js";
 import { parseList, summarize } from "./lib/model.js";
 import {
   KEY_ACTIVE,
   KEY_PREFS,
   currentLogin,
+  activeGh,
   finishedWorktrees,
   gh,
   openPr,
@@ -110,6 +114,7 @@ export default class GithubPrs extends View {
     this.docked = props()?.docked === true;
     this.top = this.docked || props()?.anchor === "top"; // layout prop: the block sits in the top bar, so everything opens downward
     this.reply = null; // last raw GraphQL reply, so filter edits re-apply without a fetch
+    this.loadingAvatars = new Set();
     this.avatars = new Set(); // logins whose avatar file exists
     this.accounts = []; // gh logins on github.com, active first
     this.data = null; // { review, mine, other, fix } once a fetch worked
@@ -213,7 +218,6 @@ export default class GithubPrs extends View {
     this.fetchedAt = Date.now();
     cx.spawn(async (cx) => {
       try {
-        const mod = `${appHome()}/mods/${MOD}/helpers`;
         let repo = "";
         if (this.docked) {
           const remote =
@@ -231,7 +235,7 @@ export default class GithubPrs extends View {
           if (!match) throw new Error("This space has no GitHub origin.");
           repo = this.repo = match[1];
         }
-        const r = await exec("sh", [`${mod}/prs.sh`, prefs().account, repo]);
+        const r = await gh(prArgs(repo));
         if (ticket !== this.ticket) return;
         if (r.code !== 0)
           throw new Error(
@@ -240,7 +244,7 @@ export default class GithubPrs extends View {
         this.reply = JSON.parse(r.stdout);
         const urls = this.apply();
         this.error = null;
-        const a = await exec("sh", [`${mod}/accounts.sh`]).catch(() => null);
+        const a = await activeGh(accountArgs).catch(() => null);
         if (ticket !== this.ticket) return;
         if (a?.code === 0)
           this.accounts = a.stdout
@@ -645,21 +649,37 @@ export default class GithubPrs extends View {
   // Avatars are fetched once per login into the app folder (a mod can only draw images from there).
   loadAvatars(logins, cx) {
     for (const login of logins) {
-      if (this.avatars.has(login)) continue;
-      exec("sh", [
-        "-c",
-        '[ -s "$2" ] || { mkdir -p "$(dirname "$2")" && curl -fsSL -m 10 -o "$2" "https://github.com/$1.png?size=64"; }',
-        "_",
-        login,
-        `${appHome()}/${avatarPath(login)}`,
-      ])
-        .then((r) => {
-          if (r.code === 0) {
-            this.avatars.add(login);
-            cx.notify();
+      if (!/^[\w-]+$/.test(login) || this.avatars.has(login) || this.loadingAvatars.has(login))
+        continue;
+      this.loadingAvatars.add(login);
+      const path = `${appHome()}/${avatarPath(login)}`;
+      cx.spawn(async (cx) => {
+        try {
+          const cached = await readFile(path).catch(() => null);
+          if (!cached?.length) {
+            const curl = platform === "win32" || platform === "windows" ? "curl.exe" : "curl";
+            const r = await exec(curl, [
+              "-fsSL",
+              "--max-time",
+              "10",
+              "--create-dirs",
+              "--output",
+              path,
+              `https://github.com/${login}.png?size=64`,
+            ]);
+            if (r.code !== 0) {
+              await unlink(path).catch(() => {});
+              return;
+            }
           }
-        })
-        .catch(() => {});
+          this.avatars.add(login);
+          cx.notify();
+        } catch {
+          // Keep the initials when curl or the cache is unavailable.
+        } finally {
+          this.loadingAvatars.delete(login);
+        }
+      });
     }
   }
 

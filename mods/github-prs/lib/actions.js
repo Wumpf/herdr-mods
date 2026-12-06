@@ -7,11 +7,12 @@ import {
   spaces,
   panes,
   home,
-  appHome,
   settings,
   shared,
   setShared,
 } from "herdr";
+import { platform } from "process";
+import { githubClient } from "./github.js";
 import { localPanes, mainCheckout, rootCandidates } from "./locate.js";
 import { directoryState } from "./directory.js";
 import { samePath } from "./paths.js";
@@ -55,9 +56,11 @@ const git = async (cwd, args, timeout) => {
     err: (r.stderr || r.stdout || "").trim(),
   };
 };
-// Every gh call goes through gh.sh as the chosen account ("" = active): the token stays in that child's env.
-export const gh = (args, options) =>
-  exec("sh", [`${appHome()}/mods/${MOD}/helpers/gh.sh`, prefs().account, ...args], options);
+const hostGh = githubClient(exec, platform);
+const guestGh = githubClient(exec, "linux");
+const cli = () => (settings()?.wsl ? guestGh : hostGh);
+export const activeGh = (args) => cli()(args);
+export const gh = (args, options) => cli()(args, prefs().account, options);
 const fail = (title, body) =>
   notify({ title, body: String(body).slice(0, 400), level: "error", timeout: 20000 });
 

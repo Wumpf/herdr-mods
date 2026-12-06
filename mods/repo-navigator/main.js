@@ -2,6 +2,7 @@
 
 import { folderName as base, inside, pathKey, samePath } from "./paths.js";
 import { directoryState } from "./directory.js";
+import { moveTabs, requestKey } from "./split.js";
 import { queueKey, queue, remove } from "./removal.js";
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, v_resizable, resizable_panel } from "gpui-base";
@@ -235,7 +236,10 @@ export default class Spaces extends View {
     this.worktrees = new Map();
     this.pendingTreeRepos = new Set();
     // Never replay destructive requests from an earlier session.
-    if (!checking()) setShared(queueKey, []);
+    if (!checking()) {
+      setShared(queueKey, []);
+      setShared(requestKey, null);
+    }
     cx.timer.every(5000, (cx) => this.refreshPrs(cx));
     this.foldedWorktreeRepos = new Set(
       JSON.parse(localStorage.getItem("worktrees.foldedRepos") ?? "[]").map((repo) =>
@@ -278,8 +282,34 @@ export default class Spaces extends View {
     });
   }
 
+  drainMove(cx, move) {
+    if (!this.removing && !move.running && !checking()) {
+      setShared(requestKey, { ...move, running: true });
+      cx.spawn(async (cx) => {
+        try {
+          await moveTabs(move, {
+            spaces,
+            panes,
+            run,
+            shared,
+            setShared,
+            sleep: (ms) => cx.sleep(ms),
+          });
+        } catch (error) {
+          notify({ title: "Could not move tabs", body: String(error), level: "error" });
+        } finally {
+          setShared(requestKey, null);
+          cx.notify();
+        }
+      });
+    }
+  }
+
   checkNew(cx) {
-    this.drain(cx);
+    // Cleanup checks for terminals in a checkout. Do not park them during that check.
+    const move = shared(requestKey);
+    if (move) this.drainMove(cx, move);
+    else this.drain(cx);
     const change = shared("worktree.removal");
     if (change && change.at !== this.removalAt && !this.scanningTrees) {
       this.removalAt = change.at;
@@ -1700,11 +1730,38 @@ export default class Spaces extends View {
           .filter((a) => !a.pinned),
       ].map((a) => a.address),
     );
+    // The stock header leaves room for the macOS window buttons outside full screen.
+    const hostWindow = window();
+    const showSearchBelowHeader =
+      !collapsed &&
+      hostWindow?.platform === "macos" &&
+      !hostWindow.fullscreen &&
+      find(layout(), "sidebar-top")?.content?.mod === "sheet-side";
     const spacePanel = v_flex()
       .size_full()
       .min_h(0)
       .bg(t.chrome)
       .text_size(13)
+      .when(showSearchBelowHeader, (el) =>
+        el.child(
+          h_flex()
+            .id("spaces-search")
+            .h(28)
+            .mx(8)
+            .px(9)
+            .gap(8)
+            .flex_none()
+            .items_center()
+            .rounded(7)
+            .bg(t.hover)
+            .text_color(t.dim)
+            .cursor_pointer()
+            .hover((s) => s.bg(t.selected).text_color(t.foreground))
+            .on_click(() => run("app.palette"))
+            .child(image("frame/welcome/herdr.png").size(16).rounded(4))
+            .child("Search or run"),
+        ),
+      )
       .child(
         h_flex()
           .h(31)
