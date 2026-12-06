@@ -39,9 +39,11 @@ The tab bar selects a panel by ID; the layout assigns the mod that renders it. `
 
 ## Install
 
-Clone this repository to a permanent location. From the clone, run `./install.sh` on macOS or `.\install.ps1` in PowerShell on Windows. The Windows script creates symbolic links: enable Windows Developer Mode or use an elevated PowerShell if link creation is denied. Both installers link the mods, Workbench layout, settings, and Atom One Dark theme. Only macOS installs the [Mac key bindings](example-config/keys.mac.json) as `keys.json`; Windows leaves `keys.json` untouched. Select **workbench** in Herdr’s layout switcher (`Cmd-Shift-L` on macOS). The installer does not change your active layout or copy spaces, tabs, or mod data.
+Clone this repository to a permanent location. From the clone, run `./install.sh` on macOS or `.\install.ps1` in PowerShell on Windows. The Windows script creates symbolic links: enable Windows Developer Mode or use an elevated PowerShell if link creation is denied. Both installers link the mods, Workbench layout, and settings. Neither installs or replaces themes. Only macOS installs the [Mac key bindings](example-config/keys.mac.json) as `keys.json`; Windows leaves `keys.json` untouched. Select **workbench** in Herdr’s layout switcher (`Cmd-Shift-L` on macOS). The installer does not change your active layout or copy spaces, tabs, or mod data.
 
-Existing links to this clone are left alone. If a destination already exists, compare it with the file in the clone. Run `./install.sh --adopt-identical` (Windows: `.\install.ps1 -AdoptIdentical`) to back up identical regular files and replace them with links. For anything that differs, move it aside yourself before installing.
+Existing links to this clone are left alone. On Windows, if `settings.json` is a regular file, the installer saves it as `settings.old.json` in the same directory, links the repository settings, and prints a warning. If the backup already exists, the installer stops rather than overwrite it.
+
+For other conflicts, compare it with the file in the clone. Run `./install.sh --adopt-identical` (Windows: `.\install.ps1 -AdoptIdentical`) to back up identical regular files and replace them with links. For anything that differs, move it aside yourself before installing.
 
 On Windows, the default destination is `$HOME\.config\herdr-app`. Set `$env:HERDR_APP_HOME` before running the installer if Herdr uses a different directory.
 

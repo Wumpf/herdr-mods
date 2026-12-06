@@ -13,7 +13,7 @@ function Get-Entries {
         [pscustomobject]@{ Source = $mod; Relative = "mods\$($mod.Name)" }
     }
     $config = Join-Path $PSScriptRoot 'example-config'
-    foreach ($subdir in '', 'layouts', 'themes') {
+    foreach ($subdir in '', 'layouts') {
         $dir = if ($subdir) { Join-Path $config $subdir } else { $config }
         foreach ($file in Get-ChildItem -LiteralPath $dir -File -Filter '*.json') {
             $relative = if ($subdir) { Join-Path $subdir $file.Name } else { $file.Name }
@@ -34,6 +34,13 @@ $pending = foreach ($entry in Get-Entries) {
                 $target = [IO.Path]::Combine((Split-Path -Parent $dest), @($existing.Target)[0])
                 if ([IO.Path]::GetFullPath($target) -eq $source.FullName) { continue }
             }
+        } elseif ($entry.Relative -eq 'settings.json' -and -not $existing.PSIsContainer) {
+            $saved = Join-Path $appHome 'settings.old.json'
+            if (Get-Item -LiteralPath $saved -Force -ErrorAction SilentlyContinue) {
+                throw "Backup already exists. Move $saved aside first."
+            }
+            [pscustomobject]@{ Entry = $entry; Dest = $dest; SettingsBackup = $saved }
+            continue
         } elseif ($AdoptIdentical -and -not $source.PSIsContainer -and -not $existing.PSIsContainer) {
             $original = Get-FileHash -LiteralPath $dest
             if ($original.Hash -eq (Get-FileHash -LiteralPath $source.FullName).Hash) {
@@ -50,6 +57,7 @@ $backup = $null
 foreach ($item in $pending) {
     $dest = $item.Dest
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $dest))
+    $saved = $item.SettingsBackup
     if ($item.Adopt) {
         if (-not $backup) {
             $backup = Join-Path $appHome ("config-backup." + [guid]::NewGuid())
@@ -57,12 +65,15 @@ foreach ($item in $pending) {
         }
         $saved = Join-Path $backup $item.Entry.Relative
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent $saved))
-        [IO.File]::Move($dest, $saved)
     }
+    if ($saved) { [IO.File]::Move($dest, $saved) }
     try {
         New-Item -ItemType SymbolicLink -Path $dest -Target $item.Entry.Source.FullName | Out-Null
     } catch {
-        if ($item.Adopt) { [IO.File]::Move($saved, $dest) }
+        if ($saved) { [IO.File]::Move($saved, $dest) }
         throw
+    }
+    if ($item.SettingsBackup) {
+        Write-Warning "Linked the repository settings at $dest. Your previous settings are in $saved."
     }
 }

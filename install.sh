@@ -13,7 +13,7 @@ esac
 # Check every destination before installing anything.
 backup=
 for pass in check install; do
-    for src in "$repo"/mods/* "$repo"/example-config/*.json "$repo"/example-config/layouts/*.json "$repo"/example-config/themes/*.json; do
+    for src in "$repo"/mods/* "$repo"/example-config/*.json "$repo"/example-config/layouts/*.json; do
         case $src in
             "$repo"/mods/*) rel=mods/${src##*/}; [ -f "$src/mod.json" ] || exit 1 ;;
             "$repo/example-config/keys.mac.json") rel=keys.json ;;
