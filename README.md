@@ -49,6 +49,8 @@ On Windows, the default destination is `$HOME\.config\herdr-app`. Set `$env:HERD
 
 The PR panel needs an authenticated GitHub CLI (`gh`). Pinning an account uses Windows PowerShell on native Windows or Perl on macOS and WSL; following the active account needs only `gh`. Avatars use `curl`; without it the panel shows initials. Split and separate run in the Workbench sidebar and do not need Python.
 
+In Workbench on Windows, the mouse Back and Forward buttons move through the terminals you have visited, including split panes. The buttons work with the pointer over a terminal; no key bindings are needed.
+
 ### Remaining Windows limitations
 
 - `reviewer` uses `/dev/null` for its empty-tree fallback. Check root-commit diffs before relying on them on Windows.

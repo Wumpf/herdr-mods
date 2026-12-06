@@ -132,6 +132,29 @@ export default class Spaces extends View {
     this.visit = this.visits.length - 1;
   }
 
+  navigateHistory(step, cx) {
+    this.rememberPane();
+    const live = new Set(
+      panes()
+        .filter((p) => p.terminal)
+        .map((p) => p.pane),
+    );
+    for (let i = this.visit + step; i >= 0 && i < this.visits.length; i += step) {
+      const target = this.visits[i];
+      if (!live.has(target) || target === this.visits[this.visit]) continue;
+      this.visit = i;
+      run("pane.focus", { pane: target });
+      break;
+    }
+    cx.notify();
+  }
+
+  onHistoryPress(event, cx) {
+    if (event.button !== "back" && event.button !== "forward") return;
+    cx.stop_propagation();
+    this.navigateHistory(event.button === "back" ? -1 : 1, cx);
+  }
+
   init(props, cx) {
     this.previousTerminals = new Map();
     this.closedTerminals = [];
@@ -187,21 +210,7 @@ export default class Spaces extends View {
           continue;
         }
         if (cmd !== "back" && cmd !== "forward") continue;
-        this.rememberPane();
-        const step = cmd === "back" ? -1 : 1;
-        const live = new Set(
-          panes()
-            .filter((p) => p.terminal)
-            .map((p) => p.pane),
-        );
-        for (let i = this.visit + step; i >= 0 && i < this.visits.length; i += step) {
-          const target = this.visits[i];
-          if (!live.has(target) || target === this.visits[this.visit]) continue;
-          this.visit = i;
-          run("pane.focus", { pane: target });
-          break;
-        }
-        cx.notify();
+        this.navigateHistory(cmd === "back" ? -1 : 1, cx);
       }
     });
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
@@ -1738,6 +1747,14 @@ export default class Spaces extends View {
       !hostWindow.fullscreen &&
       find(layout(), "sidebar-top")?.content?.mod === "sheet-side";
     const spacePanel = v_flex()
+      .id("repo-navigator-spaces")
+      .when(hostWindow?.platform === "windows", (el) =>
+        el
+          // Capture side presses over terminals before the pane under the pointer takes focus.
+          .on_mouse_down_out((event, cx) => this.onHistoryPress(event, cx))
+          .on_mouse_down("back", (event, cx) => this.onHistoryPress(event, cx))
+          .on_mouse_down("forward", (event, cx) => this.onHistoryPress(event, cx)),
+      )
       .size_full()
       .min_h(0)
       .bg(t.chrome)
