@@ -16,10 +16,16 @@ for pass in check install; do
     for src in "$repo"/mods/* "$repo"/example-config/*.json "$repo"/example-config/layouts/*.json "$repo"/example-config/themes/*.json; do
         case $src in
             "$repo"/mods/*) rel=mods/${src##*/}; [ -f "$src/mod.json" ] || exit 1 ;;
+            "$repo/example-config/keys.mac.json") rel=keys.json ;;
             *) rel=${src#"$repo/example-config/"}; [ -f "$src" ] || exit 1 ;;
         esac
         link=$home/$rel
         if [ -L "$link" ] && [ "$link" -ef "$src" ]; then continue; fi
+        if [ "$rel" = keys.json ] && [ -L "$link" ] && [ "$(readlink "$link")" = "$repo/example-config/keys.json" ]; then
+            # Migrate the link made by this installer before the keymap was renamed.
+            if [ "$pass" = install ]; then ln -sfn "$src" "$link"; fi
+            continue
+        fi
         if [ -e "$link" ] || [ -L "$link" ]; then
             if ! $adopt || [ -L "$link" ] || [ ! -f "$src" ] || [ ! -f "$link" ] || ! cmp -s "$src" "$link"; then
                 printf 'Move %s aside first.\n' "$link" >&2

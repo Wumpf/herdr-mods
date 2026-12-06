@@ -17,6 +17,7 @@ function Get-Entries {
         $dir = if ($subdir) { Join-Path $config $subdir } else { $config }
         foreach ($file in Get-ChildItem -LiteralPath $dir -File -Filter '*.json') {
             $relative = if ($subdir) { Join-Path $subdir $file.Name } else { $file.Name }
+            if ($relative -eq 'keys.mac.json') { continue }
             [pscustomobject]@{ Source = $file; Relative = $relative }
         }
     }

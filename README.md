@@ -39,7 +39,7 @@ The tab bar selects a panel by ID; the layout assigns the mod that renders it. `
 
 ## Install
 
-Clone this repository to a permanent location. From the clone, run `./install.sh` on macOS or `.\install.ps1` in PowerShell on Windows. The Windows script creates symbolic links: enable Windows Developer Mode or use an elevated PowerShell if link creation is denied. It links the mods and the contents of [`example-config/`](example-config/) into `${HERDR_APP_HOME:-$HOME/.config/herdr-app}`: the Workbench layout, key bindings, settings, and Atom One Dark theme. Select **workbench** in Herdr’s layout switcher (`Cmd-Shift-L` with these bindings). The installer does not change your active layout or copy spaces, tabs, or mod data.
+Clone this repository to a permanent location. From the clone, run `./install.sh` on macOS or `.\install.ps1` in PowerShell on Windows. The Windows script creates symbolic links: enable Windows Developer Mode or use an elevated PowerShell if link creation is denied. Both installers link the mods, Workbench layout, settings, and Atom One Dark theme. Only macOS installs the [Mac key bindings](example-config/keys.mac.json) as `keys.json`; Windows leaves `keys.json` untouched. Select **workbench** in Herdr’s layout switcher (`Cmd-Shift-L` on macOS). The installer does not change your active layout or copy spaces, tabs, or mod data.
 
 Existing links to this clone are left alone. If a destination already exists, compare it with the file in the clone. Run `./install.sh --adopt-identical` (Windows: `.\install.ps1 -AdoptIdentical`) to back up identical regular files and replace them with links. For anything that differs, move it aside yourself before installing.
 
@@ -47,7 +47,6 @@ On Windows, the default destination is `$HOME\.config\herdr-app`. Set `$env:HERD
 
 ### Remaining Windows limitations
 
-- `example-config/keys.json` uses `cmd-*` shortcuts and macOS actions such as `app.hide_others`. Use the layout switcher in the UI if the shortcut does not work.
 - `github-prs` runs `sh` helpers and needs authenticated `gh` on Herdr’s PATH.
 - `one-sidebar-menu` launches split operations through `/bin/sh`, `nohup`, and `python3`; its helper falls back to the macOS Herdr app bundle when `herdr-app` is not on PATH.
 - `repo-navigator` checks directories with `/bin/test`; some of its worktree comparisons still expect `/`. `reviewer` uses `/dev/null` for its empty-tree fallback. Check these flows before relying on them on Windows.
