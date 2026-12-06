@@ -11,10 +11,13 @@
       "type": "column",
       "children": [
         {
-          "id": "brand",
+          "id": "sidebar-top",
           "type": "block",
           "content": {
-            "mod": "workspace-chrome"
+            "mod": "sheet-side",
+            "props": {
+              "part": "top"
+            }
           },
           "size": {
             "px": 46
