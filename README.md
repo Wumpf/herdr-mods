@@ -39,8 +39,19 @@ The tab bar selects a panel by ID; the layout assigns the mod that renders it. `
 
 ## Install
 
-Clone this repository to a permanent location and run `./install.sh`. It links the mods and the contents of [`example-config/`](example-config/) into `${HERDR_APP_HOME:-$HOME/.config/herdr-app}`: the Workbench layout, key bindings, settings, and Atom One Dark theme. Select **workbench** in Herdr’s layout switcher (`Cmd-Shift-L` with these bindings). The installer does not change your active layout or copy spaces, tabs, or mod data.
+Clone this repository to a permanent location. From the clone, run `./install.sh` on macOS or `.\install.ps1` in PowerShell on Windows. The Windows script creates symbolic links: enable Windows Developer Mode or use an elevated PowerShell if link creation is denied. It links the mods and the contents of [`example-config/`](example-config/) into `${HERDR_APP_HOME:-$HOME/.config/herdr-app}`: the Workbench layout, key bindings, settings, and Atom One Dark theme. Select **workbench** in Herdr’s layout switcher (`Cmd-Shift-L` with these bindings). The installer does not change your active layout or copy spaces, tabs, or mod data.
 
-Existing links to this clone are left alone. If a destination already exists, compare it with the file in the clone. Run `./install.sh --adopt-identical` to back up identical regular files and replace them with links. For anything that differs, move it aside yourself before installing.
+Existing links to this clone are left alone. If a destination already exists, compare it with the file in the clone. Run `./install.sh --adopt-identical` (Windows: `.\install.ps1 -AdoptIdentical`) to back up identical regular files and replace them with links. For anything that differs, move it aside yourself before installing.
+
+On Windows, the default destination is `$HOME\.config\herdr-app`. Set `$env:HERDR_APP_HOME` before running the installer if Herdr uses a different directory.
+
+### Windows portability notes
+
+The installer links the same files on both systems; it does not translate shortcuts or commands.
+
+- `example-config/keys.json` uses `cmd-*` shortcuts and macOS actions such as `app.hide_others`. Use the layout switcher in the UI if the shortcut does not work. The settings, theme, and workbench layout have no apparent host-specific paths.
+- `github-prs` runs `sh` helpers and needs authenticated `gh` on Herdr’s PATH. Its browser fallback uses `open`. `sidebar-prs-menu` uses `/usr/bin/open` for PR links, Finder, and VS Code. Installing Git alone does not provide those macOS actions.
+- `one-sidebar-menu` launches split operations through `/bin/sh`, `nohup`, and `python3`; its helper falls back to the macOS Herdr app bundle when `herdr-app` is not on PATH.
+- `repo-navigator` checks directories with `/bin/test`; it and `github-prs` also split local paths on `/`, which can misread Windows paths. `reviewer` uses `/dev/null` for its empty-tree fallback. Check these flows before relying on them on Windows.
 
 Edit the config and mods in this clone. To check a mod, run `herdr-app check mods/<name>`. To uninstall, unlink the installed entries and restore any originals from the backup directory printed by the installer.
