@@ -19,7 +19,7 @@ Run `npm ci` once from the repository root. Use `npm run format` to format mod J
 
 # Reloading Herdr mods
 
-After editing a mod, check it from the repository root. If Herdr is running on macOS and the installed mod directory is a symlink to this checkout, touch the link to reload the mod in the open window:
+After editing a mod, check it from the repository root. If Herdr is running on macOS or Windows and the installed mod directory is a symlink to this checkout, touch the link to reload the mod in the open window. On Windows, run this in Git Bash: saving a file in the checkout may not trigger a reload, but touching the installed link does (verified with Herdr 0.1.20).
 
 ```sh
 mod=repo-navigator  # Set this to the mod you changed.
