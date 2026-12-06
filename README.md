@@ -54,3 +54,7 @@ On Windows, the default destination is `$HOME\.config\herdr-app`. Set `$env:HERD
 - `reviewer` uses `/dev/null` for its empty-tree fallback. Check root-commit diffs before relying on them on Windows.
 
 Edit the config and mods in this clone. To check a mod, run `herdr-app check mods/<name>`. To uninstall, unlink the installed entries and restore any originals from the backup directory printed by the installer.
+
+## Implementation details
+
+Each mod keeps its own path helpers because Herdr restricts relative imports to the mod’s directory. Edit the helpers in the mod that uses them. There is no build or sync step.

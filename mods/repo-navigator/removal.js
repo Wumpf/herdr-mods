@@ -1,5 +1,8 @@
 import { exec, spaces, panes, terminals, run, shared, setShared } from "herdr";
 
+import { checkoutUsage } from "./checkout-usage.js";
+import { samePath } from "./paths.js";
+
 async function git(cwd, args, on, timeout) {
   const r = await exec("git", args, { cwd, on, ...(timeout === undefined ? {} : { timeout }) });
   return {
@@ -79,12 +82,6 @@ export async function pullRequest(tree) {
     : null;
 }
 
-function linkedSpaces(tree) {
-  return spaces().filter(
-    (s) => !s.machine && (s.folder === tree.path || s.folder?.startsWith(tree.path + "/")),
-  );
-}
-
 export async function inspect(tree, pr) {
   const git = async (...args) => {
     const r = await exec("git", args, { cwd: tree.path });
@@ -113,15 +110,7 @@ export async function inspect(tree, pr) {
       if (line[1] !== " ") groups.Unstaged.push(path);
     }
   }
-  const linked = linkedSpaces(tree).map((s) => ({ id: s.id, name: s.name }));
-  const inside = (path) => path === tree.path || path?.startsWith(tree.path + "/");
-  const ps = panes();
-  const inUse = spaces().some(
-    (s) =>
-      !s.machine &&
-      !inside(s.folder) &&
-      ps.some((p) => inside(p.cwd) && s.tabs?.some((tab) => tab.id === p.tab)),
-  );
+  const { linked, inUse } = checkoutUsage(tree.path, spaces(), panes());
   let commits = "",
     extra = false;
   if (!pr)
@@ -179,20 +168,25 @@ export function enqueue(jobs) {
   const waiting = queue();
   setShared(queueKey, [
     ...waiting,
-    ...jobs.filter((j) => !waiting.some((w) => w.tree.path === j.tree.path)),
+    ...jobs.filter((j) => !waiting.some((w) => samePath(w.tree.path, j.tree.path))),
   ]);
 }
 
 export async function remove(job, cx) {
   const { tree, repo, pr, check } = job;
   const r = await exec("git", ["--git-dir", repo, "worktree", "list", "--porcelain", "-z"]);
-  const record = r.stdout
-    .split("\0\0")
-    .slice(1)
-    .map((s) => s.split("\0"))
-    .find((f) => f[0] === "worktree " + tree.path);
-  if (r.code || !record || record.some((f) => /^locked(?: |$)/.test(f)))
-    throw Error("Worktree moved or locked.");
+  const records = r.stdout.split("\0\0").map((entry) => entry.split("\0"));
+  const matches = records.filter(
+    ([field]) => field.startsWith("worktree ") && samePath(field.slice(9), tree.path),
+  );
+  const [record] = matches;
+  if (
+    r.code ||
+    matches.length !== 1 ||
+    record === records[0] ||
+    record.some((f) => /^locked(?: |$)/.test(f))
+  )
+    throw Error("Worktree moved, ambiguous, or locked.");
   if (pr) {
     const current = await pullRequest(tree);
     if (!current || ["id", "state", "headRefOid"].some((k) => pr[k] !== current[k]))
@@ -235,7 +229,15 @@ export async function remove(job, cx) {
   }
   const result = await exec(
     "git",
-    ["--git-dir", repo, "worktree", "remove", ...(check.force ? ["--force"] : []), "--", tree.path],
+    [
+      "--git-dir",
+      repo,
+      "worktree",
+      "remove",
+      ...(check.force ? ["--force"] : []),
+      "--",
+      record[0].slice(9),
+    ],
     { timeout: 600000 },
   );
   if (result.code !== 0) throw Error(result.stderr.trim() || "Git refused removal.");

@@ -8,10 +8,22 @@ import {
   panes,
   home,
   appHome,
+  settings,
   shared,
   setShared,
 } from "herdr";
-import { branchFor, folderName, inside, parseWorktrees, spaceFor, worktreePath } from "./repo.js";
+import { localPanes, mainCheckout, rootCandidates } from "./locate.js";
+import { directoryState } from "./directory.js";
+import { samePath } from "./paths.js";
+import {
+  branchFor,
+  folderName,
+  inside,
+  parseWorktrees,
+  removalTarget,
+  spaceFor,
+  worktreePath,
+} from "./repo.js";
 
 const MOD = "github-prs";
 export const KEY_PREFS = `${MOD}.prefs`;
@@ -51,20 +63,24 @@ const fail = (title, body) =>
 
 // The main checkout of a repo: a folder an open space is in, else under a configured git folder.
 async function locate(slug) {
-  const open = [
-    ...spaces()
-      .filter((s) => !s.machine)
-      .map((s) => s.folder),
-    ...panes().map((p) => p.cwd),
-  ].filter(Boolean);
-  const args = [...new Set(open)]
-    .map((d) => `d:${d}`)
-    .concat(rootsOf(currentLogin()).map((r) => `r:${r}`));
-  const r = await exec("sh", [`${appHome()}/mods/${MOD}/helpers/locate.sh`, slug, ...args], {
-    timeout: 60000,
-  });
-  return r.code === 0 ? r.stdout.split("\n")[0].trim() : null;
+  const local = spaces().filter((s) => !s.machine);
+  const folders = [...local.map((s) => s.folder), ...localPanes(local, panes()).map((p) => p.cwd)];
+  const seen = new Set();
+  for (const folder of folders) {
+    const main = await mainCheckout(folder, slug, git, seen);
+    if (main) return main;
+  }
+  for (const root of rootsOf(currentLogin())) {
+    for (const folder of await rootCandidates(root, exec, settings()?.wsl)) {
+      const main = await mainCheckout(folder, slug, git, seen);
+      if (main) return main;
+    }
+  }
+  return null;
 }
+
+const withoutCheckout = (tracked, path) =>
+  Object.fromEntries(Object.entries(tracked ?? {}).filter(([key]) => !samePath(key, path)));
 
 const start = (agent) => (agent ? { argv: agent.run } : {});
 
@@ -79,17 +95,19 @@ export async function openPr(pr, agent) {
         `Can't open ${label}`,
         `No local checkout of ${pr.repo} found. Add the folder holding your repos with ⚙ in the PR card.`,
       );
-    const list = await git(main, ["worktree", "list", "--porcelain"]);
+    const list = await git(main, ["worktree", "list", "--porcelain", "-z"]);
     if (!list.ok) return fail(`Can't open ${label}`, list.err);
     const wts = parseWorktrees(list.out);
     const branch = branchFor(pr);
 
     let at = wts.find((w) => w.branch === branch);
     if (!at) {
-      const path = worktreePath(home(), folderName(main), branch);
+      const wanted = worktreePath(home(), folderName(main), branch);
+      const existing = wts.find((w) => samePath(w.path, wanted));
+      const path = existing?.path ?? wanted;
       notify({ title: `Checking out ${label}`, body: path, level: "info", timeout: 5000 });
       // A half-made worktree from an interrupted attempt is finished, not duplicated.
-      if (!wts.some((w) => w.path === path)) {
+      if (!existing) {
         const add = await git(main, ["worktree", "add", "--detach", path], 600_000);
         if (!add.ok) return fail(`Can't check out ${label}`, add.err);
       }
@@ -98,11 +116,11 @@ export async function openPr(pr, agent) {
         { cwd: path, timeout: 600_000 },
       );
       if (co.code !== 0) {
-        await git(main, ["worktree", "remove", "--force", path]); // ours, nothing of the person's in it
+        if (!existing) await git(main, ["worktree", "remove", "--force", path]);
         return fail(`Can't check out ${label}`, co.stderr || co.stdout);
       }
       setShared(KEY_WORKTREES, {
-        ...(shared(KEY_WORKTREES) ?? {}),
+        ...withoutCheckout(shared(KEY_WORKTREES), path),
         [path]: { slug: pr.repo, number: pr.number, url: pr.url, label },
       });
       // Left unnamed: Herdr then names it after the checkout and nests it under its repo, tree icon and all.
@@ -112,7 +130,7 @@ export async function openPr(pr, agent) {
     // Already running that agent in this checkout? Show it instead of starting a second one.
     const running =
       agent?.key &&
-      panes().find(
+      localPanes(spaces(), panes()).find(
         (p) => p.terminal && p.program?.key === agent.key && p.cwd && inside(p.cwd, at.path),
       );
     if (running) return run("agent.focus", { terminal: running.terminal });
@@ -143,9 +161,10 @@ export async function finishedWorktrees(openUrls) {
   const done = [];
   for (const [path, w] of Object.entries(tracked)) {
     try {
-      if ((await exec("sh", ["-c", '[ -d "$1" ]', "_", path])).code !== 0) continue;
+      const directory = await directoryState(path, exec, settings()?.wsl);
+      if (directory === "missing") continue;
       keep[path] = w;
-      if (openUrls.has(w.url)) continue;
+      if (directory !== "present" || openUrls.has(w.url)) continue;
       const r = await gh([
         "pr",
         "view",
@@ -171,25 +190,29 @@ export async function finishedWorktrees(openUrls) {
 // Herdr's own remove dialog when the worktree has a space (it warns about uncommitted work and
 // closes the space); else a plain `git worktree remove`, which refuses a dirty one.
 export async function removeWorktree(w) {
-  const space = spaceFor(w.path, [w.path], spaces(), panes());
-  if (space)
+  const target = removalTarget(w.path, spaces(), panes());
+  if (target.blocked)
+    return fail(
+      `Can't remove ${w.label}`,
+      "More than one space uses this checkout, or a terminal is visiting it. Close those terminals or spaces and try again.",
+    );
+  if (target.dialog)
     return openOverlay({
       mod: "worktree",
       kind: "dialog",
       width: 440,
       height: 260,
-      props: { space: space.id, action: "remove" },
+      props: target.dialog,
     });
   const common = await git(w.path, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   const r = common.ok
-    ? await git(common.out.replace(/\/\.git$/, ""), ["worktree", "remove", w.path], 600_000)
+    ? await git(common.out, ["--git-dir", common.out, "worktree", "remove", "--", w.path], 600_000)
     : common;
   if (!r.ok)
     return fail(
       `Can't remove ${w.label}`,
       `${r.err}\nOpen it and use "Remove worktree" in its space menu.`,
     );
-  const { [w.path]: _gone, ...rest } = shared(KEY_WORKTREES) ?? {};
-  setShared(KEY_WORKTREES, rest);
+  setShared(KEY_WORKTREES, withoutCheckout(shared(KEY_WORKTREES), w.path));
   notify({ title: `Removed worktree for ${w.label}`, level: "success", timeout: 5000 });
 }

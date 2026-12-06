@@ -3,6 +3,7 @@
 // ↑/↓ move, Enter runs, Esc closes. An item is [label, command, args];
 // a command "worktree" opens the worktree dialog instead.
 
+import { samePath } from "./paths.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import {
@@ -36,7 +37,9 @@ async function checkout(folder, on) {
     on,
   });
   if (top.code !== 0 || common.code !== 0) return null;
-  return common.stdout.trim() === `${top.stdout.trim()}/.git` ? "main" : "linked";
+  return samePath(common.stdout.trim(), top.stdout.trim().replace(/\/$/, "") + "/.git", on)
+    ? "main"
+    : "linked";
 }
 
 function worktreeItems(folder) {

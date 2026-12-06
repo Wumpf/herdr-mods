@@ -63,6 +63,7 @@ import {
   setShared,
 } from "herdr";
 import { tokenize, languageOf } from "./highlight.js";
+import { relativeToFolder } from "./paths.js";
 import { ask } from "./ask.js";
 import { palette } from "./palette.js";
 import { Dialog } from "./dialog.js";
@@ -504,12 +505,7 @@ export default class Changes extends View {
       (request.on ?? null) !== (on ?? null)
     )
       return null;
-    const windows = !on && /^[A-Za-z]:[\\/]/.test(root0);
-    const root = (windows ? root0.replaceAll("\\", "/") : root0).replace(/\/$/, ""),
-      path = (windows ? request.path.replaceAll("\\", "/") : request.path).replace(/\/$/, "");
-    const fold = (s) => (windows ? s.toLowerCase() : s);
-    if (fold(path) === fold(root)) return "";
-    return fold(path).startsWith(fold(root) + "/") ? path.slice(root.length + 1) : null;
+    return relativeToFolder(request.path, root0, on);
   }
   // Malformed, or older than OPEN_TTL: dropped, whichever repo it was for.
   stale(request) {

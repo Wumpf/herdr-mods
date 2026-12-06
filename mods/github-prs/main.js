@@ -29,6 +29,7 @@ import {
   window,
   spaces,
 } from "herdr";
+import { samePath } from "./lib/paths.js";
 import { parseList, summarize } from "./lib/model.js";
 import {
   KEY_ACTIVE,
@@ -635,7 +636,8 @@ export default class GithubPrs extends View {
     cx.spawn(async (cx) => {
       const folder = await pickFolder({ prompt: "Add" });
       const roots = rootsOf(currentLogin());
-      if (folder && !roots.includes(folder)) setRoots(currentLogin(), [...roots, folder]);
+      if (folder && !roots.some((r) => samePath(r, folder)))
+        setRoots(currentLogin(), [...roots, folder]);
       cx.notify();
     });
   }
@@ -882,7 +884,7 @@ export default class GithubPrs extends View {
                     .on_click((_e, cx) => {
                       setRoots(
                         currentLogin(),
-                        roots.filter((x) => x !== r),
+                        roots.filter((x) => !samePath(x, r)),
                       );
                       cx.notify();
                     })

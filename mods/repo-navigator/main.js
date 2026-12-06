@@ -1,5 +1,7 @@
 // Herdr owns space order. Git adds row details and a separate checkout picker.
 
+import { folderName as base, inside, pathKey, samePath } from "./paths.js";
+import { directoryState } from "./directory.js";
 import { queueKey, queue, remove } from "./removal.js";
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, v_resizable, resizable_panel } from "gpui-base";
@@ -18,6 +20,7 @@ import {
   exec,
   hc,
   theme,
+  settings,
   shared,
   setShared,
   watchFolder,
@@ -27,10 +30,9 @@ import {
 
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
 
-const folderName = (pane) => pane?.cwd?.split(/[\\/]/).filter(Boolean).pop();
 const withFolder = (label, pane, space) =>
-  pane?.cwd && space.folder && pane.cwd !== space.folder
-    ? label + " · " + (folderName(pane) || pane.cwd)
+  pane?.cwd && space.folder && !samePath(pane.cwd, space.folder, space.machine)
+    ? label + " · " + (base(pane.cwd, space.machine) || pane.cwd)
     : label;
 const agentName = (a) => a.pane_name || clean(a.title) || a.program?.name || a.address;
 
@@ -40,13 +42,13 @@ function initialTabName(space, cells, here) {
     if (lead) return agentName(lead) + (here.length > 1 ? ` +${here.length - 1}` : "");
     const shells = cells.filter((p) => p.terminal);
     if (!shells.length) return null;
-    const folders = [...new Set(shells.map(folderName).filter(Boolean))];
+    const folders = [...new Set(shells.map((p) => base(p.cwd, space.machine)).filter(Boolean))];
     return folders.length ? "Shell · " + folders.join(" / ") : "Shell";
   }
   if (here.length === 1) return withFolder(agentName(here[0]), cells[0], space);
   if (here.length) return "Agents";
   if (!cells[0]?.terminal) return null;
-  const folder = folderName(cells[0]);
+  const folder = base(cells[0].cwd, space.machine);
   return folder ? "Shell · " + folder : "Shell";
 }
 
@@ -80,7 +82,6 @@ const rowHeight = ({ tree }) => (tree ? 28 : 30);
 const RAIL_CELL = 32;
 const railCell = (el) => h_flex().flex_none().justify_center().child(el);
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
-const base = (path) => path.split(/[\\/]/).filter(Boolean).pop() || "";
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
@@ -237,9 +238,16 @@ export default class Spaces extends View {
     if (!checking()) setShared(queueKey, []);
     cx.timer.every(5000, (cx) => this.refreshPrs(cx));
     this.foldedWorktreeRepos = new Set(
-      JSON.parse(localStorage.getItem("worktrees.foldedRepos") ?? "[]"),
+      JSON.parse(localStorage.getItem("worktrees.foldedRepos") ?? "[]").map((repo) =>
+        pathKey(repo),
+      ),
     );
-    this.repoDirs = new Set(JSON.parse(localStorage.getItem("worktree.repos") || "[]"));
+    this.repoDirs = new Map(
+      JSON.parse(localStorage.getItem("worktree.repos") || "[]").map((repo) => [
+        pathKey(repo),
+        repo,
+      ]),
+    );
     this.scanTrees(cx);
     cx.timer.every(30000, (cx) => this.scanTrees(cx));
     // `git status` walks the whole tree, on another machine a process there:
@@ -261,7 +269,7 @@ export default class Spaces extends View {
       } finally {
         setShared(
           queueKey,
-          queue().filter((j) => j.tree.path !== job.tree.path),
+          queue().filter((j) => !samePath(j.tree.path, job.tree.path)),
         );
         this.removing = null;
         this.scanTrees(cx);
@@ -279,7 +287,7 @@ export default class Spaces extends View {
         for (const [repo, trees] of this.worktrees)
           this.worktrees.set(
             repo,
-            trees.filter((tree) => tree.path !== change.path),
+            trees.filter((tree) => !samePath(tree.path, change.path)),
           );
         this.scanTrees(cx);
       }
@@ -518,17 +526,19 @@ export default class Spaces extends View {
       );
       if (top.code !== 0 || common.code !== 0 || !top.stdout.trim() || !common.stdout.trim())
         throw new Error("Git paths unavailable");
-      const repo = common.stdout.trim();
-      const name = repo.endsWith("/.git")
-        ? base(repo.slice(0, -5))
-        : base(repo).replace(/\.git$/, "");
+      const reported = common.stdout.trim();
+      const repo = on ? reported : (this.repoDirs.get(pathKey(reported)) ?? reported);
+      const name =
+        base(repo, on) === ".git"
+          ? base(repo.slice(0, -5), on)
+          : base(repo, on).replace(/\.git$/, "");
       const info = {
         name,
         branch: null,
         ahead: 0,
         behind: 0,
         repo: JSON.stringify([on, repo]),
-        linked: repo !== `${top.stdout.trim()}/.git`,
+        linked: !samePath(repo, top.stdout.trim().replace(/\/$/, "") + "/.git", on),
       };
       for (const line of r.stdout.split("\n")) {
         if (line.startsWith("# branch.head ")) info.branch = line.slice(14);
@@ -540,18 +550,17 @@ export default class Spaces extends View {
       }
       info.root = top.stdout.trim();
       this.git[key] = info;
-      if (!on && repo && !this.repoDirs.has(repo)) {
-        this.repoDirs.add(repo);
-        localStorage.setItem("worktree.repos", JSON.stringify([...this.repoDirs]));
+      if (!on && repo && !this.repoDirs.has(pathKey(repo))) {
+        this.repoDirs.set(pathKey(repo), repo);
+        localStorage.setItem("worktree.repos", JSON.stringify([...this.repoDirs.values()]));
         this.scanTrees(cx);
       }
       if (!on) this.watch(repo, cx);
     } catch {
       if (!on && cwd) {
-        try {
-          const result = await exec("/bin/test", ["-d", cwd]);
-          if (result.code === 1) this.missingFolders.add(key);
-        } catch {}
+        const state = await directoryState(cwd, exec, settings()?.wsl);
+        if (state === "missing") this.missingFolders.add(key);
+        else this.missingFolders.delete(key);
       }
       this.git[key] ??= null;
       this.unsure.add(key);
@@ -567,9 +576,7 @@ export default class Spaces extends View {
           const paths = await watchFolder(repo);
           if (!this.watching.has(repo)) break;
           const trees = repo + "/worktrees";
-          if (
-            paths.some((path) => path === repo || path === trees || path.startsWith(trees + "/"))
-          ) {
+          if (paths.some((path) => samePath(path, repo) || inside(path, trees))) {
             this.scanTrees(cx, [repo]);
           }
           const mine = JSON.stringify([null, repo]);
@@ -613,7 +620,7 @@ export default class Spaces extends View {
     });
   }
 
-  scanTrees(cx, repos = this.repoDirs) {
+  scanTrees(cx, repos = this.repoDirs.values()) {
     for (const repo of repos) this.pendingTreeRepos.add(repo);
     if (this.scanningTrees) return;
     this.scanningTrees = true;
@@ -676,24 +683,24 @@ export default class Spaces extends View {
     const rows = [];
     const paths = repos
       .flatMap(([, trees]) => trees.map((tree) => tree.path))
-      .sort((a, b) => b.length - a.length);
+      .sort((a, b) => pathKey(b).length - pathKey(a).length);
     const ps = panes();
     const targets = new Map();
     for (const r of this.spaceRows(ps)) {
       const w = r.w;
       if (w.machine || r.missing) continue;
       const dir = place(w, ps);
-      const path = paths.find((p) => dir === p || dir?.startsWith(p + "/"));
+      const path = paths.find((p) => inside(dir, p));
       if (!path) continue;
       if (!targets.has(path) || w.active) targets.set(path, w);
     }
     const jobs = queue();
     for (const [repo, trees] of repos) {
-      const name = base(repo.replace(/\/\.git$/, "")).replace(/\.git$/, "");
-      const busy = jobs.some((j) => j.repo === repo);
+      const name = base(base(repo) === ".git" ? repo.slice(0, -5) : repo).replace(/\.git$/, "");
+      const busy = jobs.some((j) => samePath(j.repo, repo));
       const single = trees.length === 1;
       if (!single) {
-        const folded = this.foldedWorktreeRepos.has(repo);
+        const folded = this.foldedWorktreeRepos.has(pathKey(repo));
         rows.push(
           h_flex()
             .id("worktree-repo-" + repo)
@@ -717,8 +724,8 @@ export default class Spaces extends View {
               });
             })
             .on_click((_e, cx) => {
-              if (folded) this.foldedWorktreeRepos.delete(repo);
-              else this.foldedWorktreeRepos.add(repo);
+              if (folded) this.foldedWorktreeRepos.delete(pathKey(repo));
+              else this.foldedWorktreeRepos.add(pathKey(repo));
               localStorage.setItem(
                 "worktrees.foldedRepos",
                 JSON.stringify([...this.foldedWorktreeRepos]),
@@ -764,13 +771,13 @@ export default class Spaces extends View {
         if (folded) continue;
       }
       for (const { path, branch, removable } of trees) {
-        const removing = jobs.some((j) => j.tree.path === path);
+        const removing = jobs.some((j) => samePath(j.tree.path, path));
         const target = targets.get(path);
         const git = { name, repo: JSON.stringify([null, repo]), branch };
         const pr = this.prs.get(JSON.stringify([git.repo, branch]))?.pr;
         const prUrl = pr?.headRefName === branch ? pr.url : null;
         const action = removing
-          ? this.removing === path
+          ? samePath(this.removing, path)
             ? "Removing…"
             : "Queued…"
           : target
@@ -830,7 +837,9 @@ export default class Spaces extends View {
             .py(4)
             .text_color(t.dim)
             .truncate()
-            .child(r.w.name + (job.tree.path === this.removing ? " · Removing…" : " · Queued…")),
+            .child(
+              r.w.name + (samePath(job.tree.path, this.removing) ? " · Removing…" : " · Queued…"),
+            ),
         ];
       if (collapsed) return [this.compact(r, t)];
       return [this.row(r, t), ...(this.spaceFolded.has(r.w.id) ? [] : this.tabRows(r, t, ps))];

@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "node --test",
     "format": "prettier --write \"mods/**/*.{js,json}\" \"example-config/**/*.json\"",
     "format:check": "prettier --check \"mods/**/*.{js,json}\" \"example-config/**/*.json\""
   },
