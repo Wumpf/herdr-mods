@@ -1312,11 +1312,6 @@ export default class Spaces extends View {
     localStorage.setItem("agents.changed", JSON.stringify(this.changed));
   }
 
-  tabLabel(tab, a) {
-    if (tab?.named) return tab.name;
-    return agentName(a);
-  }
-
   agentStatus(t, a) {
     if (a.status === "working")
       return svg("mods/workspace-chrome/spinner.svg")
@@ -1354,7 +1349,7 @@ export default class Spaces extends View {
       .bg(a.status === "done" ? t.done : t.dim + "00");
   }
 
-  agentLine(el, a, name, t, extra = null) {
+  agentLine(el, a, name, t, spaceName = null) {
     const when = this.changed[a.address]?.at;
     const hovered = this.hovered === a.address;
     const pin = div()
@@ -1393,15 +1388,19 @@ export default class Spaces extends View {
           .min_w(0)
           .gap(5)
           .items_center()
-          .child(
-            div()
-              .min_w(0)
-              .when(Boolean(extra), (e) => e.flex_shrink(0).max_w(110))
-              .truncate()
-              .child(name),
-          )
-          .when(Boolean(extra), (e) =>
-            e.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${extra}`)),
+          .child(div().flex_1().min_w(0).truncate().child(name))
+          .when(Boolean(spaceName), (e) =>
+            e.child(
+              div()
+                .min_w(0)
+                .max_w(80)
+                .truncate()
+                .text_right()
+                .text_size(11)
+                .text_color(t.dim)
+                .tooltip(spaceName)
+                .child(spaceName),
+            ),
           ),
       )
       .when(hovered, (e) => e.child(pin))
@@ -1609,6 +1608,7 @@ export default class Spaces extends View {
           (y.status === "blocked") - (x.status === "blocked") ||
           (this.changed[y.address]?.at ?? 0) - (this.changed[x.address]?.at ?? 0),
       );
+    const working = this.ags.filter((a) => a.status === "working");
     const head = (label, color) =>
       h_flex()
         .h(24)
@@ -1618,10 +1618,10 @@ export default class Spaces extends View {
         .text_size(11.5)
         .text_color(color)
         .child(label);
-    const line = (a) =>
+    const line = (a, section) =>
       this.agentLine(
         h_flex()
-          .id(`top-${a.address}`)
+          .id(`${section}-${a.address}`)
           .h(28)
           .flex_none()
           .px(8)
@@ -1635,17 +1635,21 @@ export default class Spaces extends View {
           .hover((s) => s.bg(t.hover))
           .on_click(() => run("pane.focus", { pane: a.pane }))
           .on_mouse_down("left", (e) => {
-            if (e.click_count === 2) run("tab.rename", { id: a.tab });
+            if (e.click_count === 2) run("pane.rename", { pane: a.pane });
           })
-          .on_mouse_down("right", () => run("tab.rename", { id: a.tab })),
+          .on_mouse_down("right", () => run("pane.rename", { pane: a.pane })),
         a,
-        this.tabLabel(this.tabById.get(a.tab), a),
+        agentName(a),
         t,
         a.space_name,
       );
     const out = [];
-    if (pinned.length) out.push(head("Pinned", t.dim), ...pinned.map(line));
-    if (waiting.length) out.push(head("Needs you", t.blocked), ...waiting.map(line));
+    const addSection = (label, color, agents) => {
+      if (agents.length) out.push(head(label, color), ...agents.map((a) => line(a, label)));
+    };
+    addSection("Pinned", t.dim, pinned);
+    addSection("Needs you", t.blocked, waiting);
+    addSection("In progress", t.working, working);
     if (out.length) out.push(div().h(1).mx(8).my(6).flex_none().bg(t.border));
     return out;
   }
