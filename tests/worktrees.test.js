@@ -13,6 +13,19 @@ import {
   spaceFor,
 } from "../mods/github-prs/lib/repo.js";
 
+import { containingWorktree } from "../mods/repo-navigator/paths.js";
+
+test("the worktree highlight follows the deepest matching checkout", () => {
+  const paths = ["/dev/repo/nested", "/dev/repo"];
+  assert.equal(containingWorktree("/dev/repo/nested/src", paths), paths[0]);
+  assert.equal(containingWorktree("/dev/repo", paths), paths[1]);
+  assert.equal(containingWorktree("/dev/repo-old", paths), null);
+  assert.equal(containingWorktree("/Dev/repo", paths), null);
+  assert.equal(containingWorktree(null, paths), null);
+  assert.equal(containingWorktree("D:\\dev\\repo/src", ["D:/dev/repo"]), "D:/dev/repo");
+  assert.equal(containingWorktree("\\\\host\\share\\repo", ["//host/share"]), "//host/share");
+});
+
 assert.equal(folderName("/work/a\\b"), "a\\b");
 
 for (const mod of ["github-prs/lib", "repo-navigator", "sidebar-prs-cleanup", "sidebar-prs-menu"]) {

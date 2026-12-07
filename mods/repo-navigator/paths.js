@@ -38,6 +38,21 @@ export function inside(path, folder, machine) {
   return candidate === root || candidate.startsWith(root.endsWith("/") ? root : root + "/");
 }
 
+export function containingWorktree(cwd, paths) {
+  const dir = exactPath(cwd);
+  let match = null;
+  let length = 0;
+  for (const path of paths) {
+    const root = exactPath(path);
+    if (root.length <= length) continue;
+    if (dir === root || dir.startsWith(root.endsWith("/") ? root : root + "/")) {
+      match = path;
+      length = root.length;
+    }
+  }
+  return match;
+}
+
 export function folderName(path, machine) {
   if (!path) return "";
   return (

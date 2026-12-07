@@ -1,7 +1,7 @@
 // Herdr owns space order. Git adds row details and a separate checkout picker.
 
 import { checkoutResolver } from "./checkout-id.js";
-import { exactPath, folderName as base, inside, samePath } from "./paths.js";
+import { containingWorktree, exactPath, folderName as base, inside, samePath } from "./paths.js";
 import { directoryState } from "./directory.js";
 import { moveTabs, requestKey } from "./split.js";
 import { queueKey, queue, remove } from "./removal.js";
@@ -746,6 +746,14 @@ export default class Spaces extends View {
         .map((w) => [w.id, place(w, ps)]),
     );
     const jobs = queue();
+    const focus = focused();
+    const activePath =
+      focus?.terminal && current.has(focus.space)
+        ? containingWorktree(
+            focus.cwd,
+            repos.flatMap(([, trees]) => trees.map((tree) => tree.path)),
+          )
+        : null;
     for (const [repo, trees] of repos) {
       const name = base(base(repo) === ".git" ? repo.slice(0, -5) : repo).replace(/\.git$/, "");
       const busy = jobs.some((j) => exactPath(j.repo) === exactPath(repo));
@@ -837,7 +845,7 @@ export default class Spaces extends View {
             ? "Focus"
             : "Open";
         rows.push(
-          this.rowFrame("checkout-" + path, true, false, t)
+          this.rowFrame("checkout-" + path, true, path === activePath, t)
             .tooltip(action + " · " + path)
             .when(!removing, (el) =>
               el.on_mouse_down("right", (_e, cx) => {
