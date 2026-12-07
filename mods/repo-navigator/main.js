@@ -222,10 +222,7 @@ export default class Spaces extends View {
     this.ready = {}; // machine -> its layout was readable at the last look
     this.at = {}; // space -> its where() at the last look
     this.watching = new Set(); // local repos' git folders
-    this.byRepository = localStorage.getItem("spaces.byRepository") !== "false";
     this.missingFolders = new Set();
-    this.pressed = null;
-    this.over = null;
     this.machines = [];
     this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
     for (const state of Object.values(this.reconnecting)) state.busy = false;
@@ -904,7 +901,7 @@ export default class Spaces extends View {
       return [this.row(r, t), ...(this.spaceFolded.has(r.w.id) ? [] : this.tabRows(r, t, ps))];
     };
     const drawList = (list) => {
-      if (!this.byRepository || collapsed) return list.flatMap(draw);
+      if (collapsed) return list.flatMap(draw);
       return this.repoGroups(list).flatMap((group) => [
         div()
           .px(8)
@@ -1239,49 +1236,12 @@ export default class Spaces extends View {
       );
   }
 
-  row({ w, i, g, tree, missing }, t) {
+  row({ w, g, tree, missing }, t) {
     const on = w.active;
-    const fromIndex = this.pressed === null ? -1 : spaces().findIndex((s) => s.id === this.pressed);
     const colors = shared("space.colors") ?? {};
     const color = colors[w.id] ?? "ansi6";
     return this.rowFrame(`space-${w.id}`, tree, on, t)
-      .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
-      .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) =>
-        el.child(
-          div()
-            .absolute()
-            .left(0)
-            .right(0)
-            .h(2)
-            .bg(t.accent)
-            .when(fromIndex < i, (line) => line.bottom(0))
-            .when(fromIndex > i, (line) => line.top(0)),
-        ),
-      )
-      .on_mouse_down("left", () => {
-        this.pressed = w.id;
-        this.over = w.id;
-      })
-      .on_mouse_move((_e, cx) => {
-        if (this.byRepository) return;
-        const source = spaces().find((s) => s.id === this.pressed);
-        const over = source && (source.machine ?? null) === (w.machine ?? null) ? w.id : null;
-        if (this.pressed !== null && this.over !== over) {
-          this.over = over;
-          cx.notify();
-        }
-      })
-      .on_mouse_up("left", (_e, cx) => {
-        const from = this.pressed;
-        const over = this.over;
-        this.pressed = null;
-        this.over = null;
-        if (!this.byRepository && from !== null && over === w.id && from !== w.id) {
-          const index = spaces().findIndex((s) => s.id === w.id);
-          if (index !== -1) run("space.move", { id: from, index: index + 1 });
-        } else if (from === w.id) run("space.select", { id: w.id });
-        cx.notify();
-      })
+      .on_click(() => run("space.select", { id: w.id }))
       .on_mouse_down("right", () => this.menu(w, g))
       .child(
         this.rowLabel(w.name, tree, color, t, tree, this.spaceFoldButton(w, t))
@@ -1709,12 +1669,6 @@ export default class Spaces extends View {
   }
 
   render() {
-    const grouped = shared("sidebar-prs.byRepository");
-    if (typeof grouped === "boolean" && grouped !== this.byRepository) {
-      this.byRepository = grouped;
-      this.pressed = this.over = null;
-    }
-
     this.trackClosed();
     this.rememberPane();
     const t = theme();
@@ -1813,33 +1767,7 @@ export default class Spaces extends View {
           .text_size(11.5)
           .text_color(t.dim)
           .when(collapsed, (el) => el.pl(0).pr(0).justify_center())
-          .when(!collapsed, (el) =>
-            el.child("Spaces").child(
-              h_flex()
-                .id("spaces-group-mode")
-                .gap(4)
-                .items_center()
-                .px(5)
-                .py(2)
-                .rounded(4)
-                .border_1()
-                .border_color(t.border)
-                .cursor_pointer()
-                .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                .tooltip("Choose how to group spaces")
-                .on_click(() =>
-                  openOverlay({
-                    mod: "sidebar-prs-menu",
-                    kind: "popup",
-                    width: 200,
-                    height: 76,
-                    props: { tab: "space-view", grouped: this.byRepository },
-                  }),
-                )
-                .child(this.byRepository ? "By repository" : "Flat list")
-                .child("▾"),
-            ),
-          )
+          .when(!collapsed, (el) => el.child("Spaces"))
           .child(
             h_flex()
               .id("space-new")
@@ -1873,10 +1801,6 @@ export default class Spaces extends View {
           .pb(14)
           .overflow_y_scrollbar()
           .mode("always")
-          .on_mouse_up("left", (_e, cx) => {
-            this.pressed = null;
-            cx.notify();
-          })
           .children([...(collapsed ? [] : this.attention(t)), ...this.grouped(t, collapsed)]),
       );
     if (collapsed) return spacePanel;

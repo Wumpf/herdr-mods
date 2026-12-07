@@ -35,7 +35,7 @@ workbench
     └── PRs → prs panel → github-prs
 ```
 
-The tab bar selects a panel by ID; the layout assigns the mod that renders it. `repo-navigator` also reads the grouping choice from `sidebar-prs-menu`, the removal queue from `sidebar-prs-cleanup`, and the saved splits from `one-sidebar-menu`.
+The tab bar selects a panel by ID; the layout assigns the mod that renders it. `repo-navigator` groups spaces by repository and reads the removal queue from `sidebar-prs-cleanup` and the saved splits from `one-sidebar-menu`.
 
 ## Install
 

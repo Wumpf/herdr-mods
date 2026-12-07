@@ -20,7 +20,6 @@ import {
   agents,
   exec,
   notify,
-  setShared,
 } from "herdr";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
@@ -109,11 +108,6 @@ function items(p, git) {
   p = p ?? {};
   const tg = p.target ?? {};
   switch (p.tab) {
-    case "space-view":
-      return [
-        ["Flat list", "space.view", { grouped: false }],
-        ["By repository", "space.view", { grouped: true }],
-      ];
     case "new-space":
       return [
         ["New space", "space.new", {}],
@@ -305,7 +299,6 @@ export default class Menu extends View {
     this.handle = cx.focus_handle();
     this.handle.focus();
     const p = props();
-    if (p?.tab === "space-view") this.at = p.grouped ? 1 : 0;
     const space = p?.tab === "space" && spaces().find((s) => s.id === p.target?.id);
     const folder = space && place(space);
     if (folder)
@@ -353,8 +346,7 @@ export default class Menu extends View {
       return;
     }
     closeOverlay(props()?.overlay);
-    if (it[1] === "space.view") setShared("sidebar-prs.byRepository", it[2].grouped);
-    else if (it[1] === "space.dialog")
+    if (it[1] === "space.dialog")
       openOverlay({ mod: "sidebar-prs-new-space", kind: "dialog", width: 460, height: 248 });
     else if (
       it[1] === "worktree" &&
@@ -425,15 +417,10 @@ export default class Menu extends View {
                 .hover((s) => s.bg(t.hover))
                 .on_click((_e, cx) => this.choose(i, cx))
                 .child(
-                  it[1] === "space.view"
-                    ? div()
-                        .w(14)
-                        .text_color(t.accent)
-                        .child(it[2].grouped === props().grouped ? "✓" : "")
-                    : svg(menuIcon(it[1], it[2]))
-                        .size(14)
-                        .flex_none()
-                        .text_color(it[1] === "vscode.open" ? "#23a8f2" : t.muted),
+                  svg(menuIcon(it[1], it[2]))
+                    .size(14)
+                    .flex_none()
+                    .text_color(it[1] === "vscode.open" ? "#23a8f2" : t.muted),
                 )
                 .child(div().flex_1().child(it[0]))
                 .child(div().text_size(11).text_color(t.dim).child(shortcut(it[1], it[2]))),
