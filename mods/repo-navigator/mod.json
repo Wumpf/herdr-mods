@@ -1,4 +1,11 @@
 {
   "place": "none",
-  "title": "One sidebar"
+  "title": "One sidebar",
+  "palette": [
+    {
+      "title": "Search worktree branches",
+      "command": "repo-navigator.search-worktrees",
+      "words": "git checkout switch branch repository"
+    }
+  ]
 }

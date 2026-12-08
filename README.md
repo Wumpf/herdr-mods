@@ -37,6 +37,8 @@ workbench
 
 The tab bar selects a panel by ID; the layout assigns the mod that renders it. `repo-navigator` groups spaces by repository and reads the removal queue from `sidebar-prs-cleanup` and the saved splits from `one-sidebar-menu`.
 
+With the Workbench sidebar visible, press `Cmd-Shift-B` on macOS or choose **Search worktree branches** in **Search or run**. Type a branch, repository, or path to filter the local checkouts known to the sidebar. Use the arrow keys and Enter to focus an existing space or open one for that checkout. To filter the sidebar in place, use the field next to **Worktrees**. Clearing it restores the previous collapsed groups.
+
 ## Install
 
 Clone this repository to a permanent location. From the clone, run `./install.sh` on macOS or `.\install.ps1` in PowerShell on Windows. The Windows script creates symbolic links: enable Windows Developer Mode or use an elevated PowerShell if link creation is denied. Both installers link the mods and Workbench layout. Neither installs or replaces settings or themes. Only macOS installs the [Mac key bindings](example-config/keys.mac.json) as `keys.json`; Windows leaves `keys.json` untouched. Select **workbench** in Herdr’s layout switcher (`Cmd-Shift-L` on macOS). The installer does not change your active layout or copy spaces, tabs, or mod data.

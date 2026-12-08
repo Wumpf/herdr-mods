@@ -1,12 +1,22 @@
 // Herdr owns space order. Git adds row details and a separate checkout picker.
 
+import { BranchPicker } from "./branch-picker.js";
 import { checkoutResolver } from "./checkout-id.js";
 import { containingWorktree, exactPath, folderName as base, inside, samePath } from "./paths.js";
 import { directoryState } from "./directory.js";
 import { moveTabs, requestKey } from "./split.js";
 import { queueKey, queue, remove } from "./removal.js";
+import { branchRows, repositoryName, worktreeMatcher, worktreeTarget } from "./worktree-search.js";
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, v_resizable, resizable_panel } from "gpui-base";
+import {
+  v_flex,
+  h_flex,
+  v_resizable,
+  resizable_panel,
+  Input,
+  InputState,
+  ScrollHandle,
+} from "gpui-base";
 import {
   checking,
   notify,
@@ -19,6 +29,7 @@ import {
   setAgentOrder,
   run,
   openOverlay,
+  props,
   exec,
   hc,
   theme,
@@ -80,6 +91,15 @@ function place(s, ps) {
   const tabs = new Set((s.tabs ?? []).map((c) => c.id));
   return s.folder || ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd;
 }
+function localSpaceFolders() {
+  const ps = panes();
+  return new Map(
+    spaces()
+      .filter((w) => !w.machine)
+      .map((w) => [w.id, place(w, ps)]),
+  );
+}
+
 const rowHeight = ({ tree }) => (tree ? 28 : 30);
 const RAIL_CELL = 32;
 const railCell = (el) => h_flex().flex_none().justify_center().child(el);
@@ -156,7 +176,21 @@ export default class Spaces extends View {
     this.navigateHistory(event.button === "back" ? -1 : 1, cx);
   }
 
-  init(props, cx) {
+  init(_props, cx) {
+    const overlay = props();
+    if (overlay?.worktreeSearch) {
+      this.branchPicker = new BranchPicker(
+        overlay.worktreeSearch,
+        overlay.overlay,
+        ({ path, target }) => {
+          const id = worktreeTarget(path, localSpaceFolders(), target);
+          if (id) run("space.select", { id });
+          else run("space.new", { folder: path, machine: "" });
+        },
+        cx,
+      );
+      return;
+    }
     this.previousTerminals = new Map();
     this.closedTerminals = [];
     this.visits = [];
@@ -164,6 +198,10 @@ export default class Spaces extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const cmd = await nextCommand();
+        if (cmd === "search-worktrees") {
+          this.searchWorktrees();
+          continue;
+        }
         if (cmd === "close-tab" || cmd === "close-pane") {
           const tab = spaces()
             .find((s) => s.active)
@@ -241,6 +279,12 @@ export default class Spaces extends View {
     cx.timer.every(15000, (cx) => this.refreshMachines(cx));
     this.prs = new Map();
     this.worktrees = new Map();
+    this.worktreeFilter = InputState.new({ placeholder: "Filter…" });
+    this.worktreeScroll = ScrollHandle.new();
+    this.worktreeFilter.on("change", (_e, cx) => {
+      this.worktreeScroll.scroll_to_item(0);
+      cx.notify();
+    });
     this.pendingTreeRepos = new Set();
     // Never replay destructive requests from an earlier session.
     if (!checking()) {
@@ -732,19 +776,76 @@ export default class Spaces extends View {
     this.pickerTargets = targets;
   }
 
+  searchWorktrees() {
+    openOverlay({
+      mod: "repo-navigator",
+      kind: "dialog",
+      width: 640,
+      height: 420,
+      props: {
+        worktreeSearch: branchRows(this.worktrees).map((row) => ({
+          ...row,
+          target: this.pickerTargets?.get(row.path) ?? null,
+        })),
+      },
+    });
+  }
+
+  worktreeHeader(t) {
+    return h_flex()
+      .h(34)
+      .flex_none()
+      .items_center()
+      .pl(16)
+      .pr(8)
+      .gap(8)
+      .child(div().flex_none().text_size(11.5).text_color(t.dim).child("Worktrees"))
+      .child(
+        h_flex()
+          .h(24)
+          .flex_1()
+          .min_w(0)
+          .px(5)
+          .gap(4)
+          .items_center()
+          .rounded(5)
+          .border_1()
+          .border_color(t.border)
+          .bg(t.background)
+          .child(svg("mods/workspace-chrome/search.svg").size(12).flex_none().text_color(t.dim))
+          .child(Input.new(this.worktreeFilter).flex_1().min_w(0).h_full().text_size(11.5))
+          .when(!!this.worktreeFilter.value(), (el) =>
+            el.child(
+              div()
+                .id("worktree-filter-clear")
+                .flex_none()
+                .px(3)
+                .rounded(3)
+                .text_color(t.dim)
+                .cursor_pointer()
+                .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                .tooltip("Clear worktree filter")
+                .on_click((_e, cx) => {
+                  this.worktreeFilter.set_value("");
+                  this.worktreeFilter.focus();
+                  cx.notify();
+                })
+                .child("×"),
+            ),
+          ),
+      );
+  }
+
   worktreePicker(t) {
+    const query = this.worktreeFilter.value().trim();
+    const matches = worktreeMatcher(query);
     const repos = [...this.worktrees]
       .filter(([, trees]) => trees.length)
       .sort(([a], [b]) => a.localeCompare(b));
     if (!repos.length) return [div().p(8).text_color(t.dim).child("No local checkouts found.")];
     const rows = [];
-    const targets = this.pickerTargets ?? new Map();
-    const ps = panes();
-    const current = new Map(
-      spaces()
-        .filter((w) => !w.machine)
-        .map((w) => [w.id, place(w, ps)]),
-    );
+    const targets = this.pickerTargets;
+    const current = localSpaceFolders();
     const jobs = queue();
     const focus = focused();
     const activePath =
@@ -755,11 +856,14 @@ export default class Spaces extends View {
           )
         : null;
     for (const [repo, trees] of repos) {
-      const name = base(base(repo) === ".git" ? repo.slice(0, -5) : repo).replace(/\.git$/, "");
+      const name = repositoryName(repo);
+      const visible = query ? trees.filter((tree) => matches(tree, name)) : trees;
+      if (!visible.length) continue;
       const busy = jobs.some((j) => exactPath(j.repo) === exactPath(repo));
       const single = trees.length === 1;
       if (!single) {
-        const folded = this.foldedWorktreeRepos.has(exactPath(repo));
+        const folded = !query && this.foldedWorktreeRepos.has(exactPath(repo));
+        const foldHint = folded ? "Expand" : "Collapse";
         rows.push(
           h_flex()
             .id("worktree-repo-" + repo)
@@ -769,9 +873,12 @@ export default class Spaces extends View {
             .py(3)
             .font_bold()
             .text_color(t.muted)
-            .cursor_pointer()
             .hover((s) => s.bg(t.hover))
-            .tooltip((folded ? "Expand" : "Collapse") + " · Right-click for worktree options")
+            .tooltip(
+              query
+                ? "Right-click for worktree options"
+                : `${foldHint} · Right-click for worktree options`,
+            )
             .on_mouse_down("right", (_e, cx) => {
               cx.stop_propagation();
               openOverlay({
@@ -782,19 +889,23 @@ export default class Spaces extends View {
                 props: { tab: "repository", target: { path: trees[0].path } },
               });
             })
-            .on_click((_e, cx) => {
-              if (folded) this.foldedWorktreeRepos.delete(exactPath(repo));
-              else this.foldedWorktreeRepos.add(exactPath(repo));
-              localStorage.setItem(
-                "worktrees.foldedRepos",
-                JSON.stringify([...this.foldedWorktreeRepos]),
-              );
-              cx.notify();
-            })
-            .child(
-              svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`)
-                .size(11)
-                .flex_none(),
+            .when(!query, (el) =>
+              el
+                .cursor_pointer()
+                .on_click((_e, cx) => {
+                  if (folded) this.foldedWorktreeRepos.delete(exactPath(repo));
+                  else this.foldedWorktreeRepos.add(exactPath(repo));
+                  localStorage.setItem(
+                    "worktrees.foldedRepos",
+                    JSON.stringify([...this.foldedWorktreeRepos]),
+                  );
+                  cx.notify();
+                })
+                .child(
+                  svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`)
+                    .size(11)
+                    .flex_none(),
+                ),
             )
             .child(div().flex_1().truncate().child(name))
             .child(
@@ -829,11 +940,9 @@ export default class Spaces extends View {
         );
         if (folded) continue;
       }
-      for (const { path, branch, removable } of trees) {
+      for (const { path, branch, removable } of visible) {
         const removing = jobs.some((j) => exactPath(j.tree.path) === exactPath(path));
-        const cached = targets.get(path);
-        const target =
-          cached && exactPath(current.get(cached.id)) === exactPath(cached.dir) ? cached : null;
+        const target = worktreeTarget(path, current, targets?.get(path));
         const git = { name, repo: JSON.stringify([null, repo]), branch };
         const pr = this.prs.get(JSON.stringify([git.repo, branch]))?.pr;
         const prUrl = pr?.headRefName === branch ? pr.url : null;
@@ -858,7 +967,13 @@ export default class Spaces extends View {
                   props: {
                     tab: "checkout",
                     prUrl,
-                    target: { path, branch, removable, space: target?.id, topLevel: single },
+                    target: {
+                      path,
+                      branch,
+                      removable,
+                      space: target ?? undefined,
+                      topLevel: single,
+                    },
                   },
                 });
               }),
@@ -868,7 +983,7 @@ export default class Spaces extends View {
                 .cursor_pointer()
                 .on_click(() =>
                   target
-                    ? run("space.select", { id: target.id })
+                    ? run("space.select", { id: target })
                     : run("space.new", { folder: path, machine: "" }),
                 ),
             )
@@ -882,7 +997,7 @@ export default class Spaces extends View {
         );
       }
     }
-    return rows;
+    return rows.length ? rows : [div().p(8).text_color(t.dim).child("No matching worktrees.")];
   }
 
   grouped(t, collapsed) {
@@ -1677,6 +1792,7 @@ export default class Spaces extends View {
   }
 
   render() {
+    if (this.branchPicker) return this.branchPicker.render();
     this.trackClosed();
     this.rememberPane();
     const t = theme();
@@ -1820,7 +1936,7 @@ export default class Spaces extends View {
       .text_size(13)
       .border_t(1)
       .border_color(t.border)
-      .child(div().px(16).py(7).flex_none().text_size(11.5).text_color(t.dim).child("Worktrees"))
+      .child(this.worktreeHeader(t))
       .child(
         v_flex()
           .id("worktrees-list")
@@ -1828,6 +1944,7 @@ export default class Spaces extends View {
           .min_h(0)
           .px(8)
           .pb(6)
+          .track_scroll(this.worktreeScroll)
           .overflow_y_scrollbar()
           .children(this.worktreePicker(t)),
       );
