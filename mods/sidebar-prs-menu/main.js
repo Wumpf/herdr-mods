@@ -3,6 +3,7 @@
 // ↑/↓ move, Enter runs, Esc closes. An item is [label, command, args];
 // a command "worktree" opens the worktree dialog instead.
 
+import { NewWorktree } from "./new-worktree.js";
 import { samePath } from "./paths.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -294,6 +295,16 @@ function shortcut(name, args) {
 
 export default class Menu extends View {
   init(_props, cx) {
+    if (props()?.action === "new") {
+      const p = props();
+      const space = spaces().find((s) => s.id === p.space);
+      this.newWorktree = new NewWorktree(
+        p.folder || (space && place(space)),
+        space?.machine ?? p.machine,
+        cx,
+      );
+      return;
+    }
     this.at = 0;
     this.git = null;
     this.handle = cx.focus_handle();
@@ -365,15 +376,20 @@ export default class Menu extends View {
         });
     } else if (it[1] === "worktree")
       openOverlay({
-        mod: "worktree",
+        mod: it[2].action === "new" ? "sidebar-prs-menu" : "worktree",
         kind: "dialog",
-        ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }),
+        ...{
+          new: { width: 520, height: 320 },
+          open: { width: 560, height: 480 },
+          remove: { width: 440, height: 260 },
+        }[it[2].action],
         props: it[2],
       });
     else run(it[1], it[2]);
   }
 
   render(cx) {
+    if (this.newWorktree) return this.newWorktree.render();
     const t = theme();
     const list = items(props(), this.git);
     return v_flex()
