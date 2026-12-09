@@ -1,5 +1,6 @@
 // Herdr owns space order. Git adds row details and a separate checkout picker.
 
+import { inProgressAgents } from "./agent-activity.js";
 import { BranchPicker } from "./branch-picker.js";
 import { checkoutResolver } from "./checkout-id.js";
 import { containingWorktree, exactPath, folderName as base, inside, samePath } from "./paths.js";
@@ -26,6 +27,7 @@ import {
   machines,
   panes,
   agents,
+  terminals,
   setAgentOrder,
   run,
   openOverlay,
@@ -1691,7 +1693,7 @@ export default class Spaces extends View {
           (y.status === "blocked") - (x.status === "blocked") ||
           (this.changed[y.address]?.at ?? 0) - (this.changed[x.address]?.at ?? 0),
       );
-    const working = this.ags.filter((a) => a.status === "working");
+    const working = inProgressAgents(this.ags, terminals());
     const head = (label, color) =>
       h_flex()
         .h(24)
