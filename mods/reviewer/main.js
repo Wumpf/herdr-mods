@@ -29,12 +29,11 @@
 // commit on its own first. A request older than OPEN_TTL
 // is dropped unread, so a stale one never fires when the repo gets focus later.
 // The header's scope picker chooses what is reviewed: the uncommitted
-// changes, the last commit plus them, everything on the branch since it
-// left its base (the pull-request view), or any one commit from the log on
+// changes, the last commit plus them, a preview of merging HEAD into
+// origin/main, or any one commit from the log on
 // its own; "reviewer.scope" cycles the first three.
 // Props: { palette: "one-dark-pro" | "theme" | "dark-plus" (default: one-dark-pro),
-//          font_size: px (default: the terminal's font size minus one),
-//          base: the branch reviews are against (default: origin/HEAD, else main, else master) }.
+//          font_size: px (default: the terminal's font size minus one) }.
 import { View, div, svg } from "gpui-kit";
 import {
   v_flex,
@@ -64,6 +63,7 @@ import {
 } from "herdr";
 import { tokenize, languageOf } from "./highlight.js";
 import { relativeToFolder } from "./paths.js";
+import { mergePreview, previewTip } from "./merge-preview.js";
 import { ask } from "./ask.js";
 import { palette } from "./palette.js";
 import { Dialog } from "./dialog.js";
@@ -327,14 +327,8 @@ export default class Changes extends View {
         }
         const root = top.stdout.trim(),
           git = (args) => exec("git", [...READ, ...args], { cwd: root, on });
-        const status = await git([
-          "status",
-          "--porcelain=v1",
-          "-z",
-          "--no-renames",
-          "--untracked-files=all",
-        ]);
-        if (status.code !== 0) throw new Error(status.stderr);
+        const readStatus = () =>
+          git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]);
         const head = await git(["rev-parse", "--verify", "HEAD"]);
         const hasHead = head.code === 0;
         // The scope in use (remembered per repo), and what this repo offers.
@@ -361,31 +355,49 @@ export default class Changes extends View {
             : remembered?.startsWith("commit:")
               ? ["commit", remembered.slice(7)]
               : [remembered ?? null, null];
-        const info = hasHead
-          ? await this.scopes(git, scope === "commit" ? sha : null)
-          : { branch: null, base: null, last: null, merge: null, commit: null };
+        const info = hasHead ? await this.scopes(git, scope === "commit" ? sha : null) : {};
         if (!scope) scope = info.merge ? "branch" : "work";
-        if (scope === "branch" && !info.merge) scope = "work";
+        if (scope === "branch" && !info.target) scope = "work";
         if (scope === "last" && !info.last) scope = "work";
         if (scope === "commit" && !info.commit) {
           scope = "work";
           sha = null;
         }
         if (scope !== "commit") sha = null;
-        // What is diffed: the working tree against one ref, or a picked commit against its parent.
+        let preview = null,
+          previewError = null;
+        if (scope === "branch") {
+          try {
+            const tip = await previewTip(git, head.stdout.trim());
+            const cacheKey = JSON.stringify([on, root, info.target, tip]);
+            if (this.previewCache?.key !== cacheKey) {
+              this.previewCache = {
+                key: cacheKey,
+                value: await mergePreview(git, info.target, tip),
+              };
+            }
+            preview = this.previewCache.value;
+          } catch (e) {
+            previewError = `Cannot preview merge into origin/main: ${e.message}`;
+          }
+        }
         const range =
           scope === "commit"
             ? [info.commit.parent, info.commit.sha]
-            : [scope === "branch" ? info.merge : scope === "last" ? `${info.last}~1` : "HEAD"];
+            : scope === "branch"
+              ? [info.target, preview?.tree]
+              : [scope === "last" ? `${info.last}~1` : "HEAD"];
         // Files: what differs in the range, plus (for the working tree) untracked files and conflicts from the status.
         const stats = {},
           changed = new Map();
-        const results = hasHead
-          ? [await git(["diff", ...range, "--numstat", "-z", "--no-renames"])]
-          : [
-              await git(["diff", "--cached", "--numstat", "-z", "--no-renames"]),
-              await git(["diff", "--numstat", "-z", "--no-renames"]),
-            ];
+        const results = previewError
+          ? []
+          : hasHead
+            ? [await git(["diff", ...range, "--numstat", "-z", "--no-renames"])]
+            : [
+                await git(["diff", "--cached", "--numstat", "-z", "--no-renames"]),
+                await git(["diff", "--numstat", "-z", "--no-renames"]),
+              ];
         for (const result of results) {
           if (result.code !== 0) throw new Error(result.stderr);
           for (const entry of result.stdout.split("\0")) {
@@ -400,7 +412,7 @@ export default class Changes extends View {
             };
           }
         }
-        if (hasHead) {
+        if (hasHead && !previewError) {
           const names = await git(["diff", ...range, "--name-status", "-z", "--no-renames"]);
           if (names.code !== 0) throw new Error(names.stderr);
           const parts = names.stdout.split("\0");
@@ -411,8 +423,10 @@ export default class Changes extends View {
             if (parts[i][0] !== "M" || stats[parts[i + 1]]) changed.set(parts[i + 1], parts[i][0]);
           }
         }
-        // A picked commit is history: the working tree's state is not part of it.
-        const entries = scope === "commit" ? [] : status.stdout.split("\0").filter(Boolean);
+        for (const path of preview?.paths ?? []) changed.set(path, "U");
+        const status = range.length === 1 ? await readStatus() : null;
+        if (status && status.code !== 0) throw new Error(status.stderr);
+        const entries = status?.stdout.split("\0").filter(Boolean) ?? [];
         for (const entry of entries) {
           const xy = entry.slice(0, 2),
             path = entry.slice(3);
@@ -454,7 +468,8 @@ export default class Changes extends View {
         }
         this.files = files;
         this.limited = changed.size > 1000;
-        this.error = null;
+        this.error = previewError;
+        info.conflicted = preview?.conflicted;
         this.watch(root, cx);
         if (requested !== null) {
           // "": the repo itself, no file to select.
@@ -537,37 +552,14 @@ export default class Changes extends View {
     return drafts[this.draftKey(id)] ?? [];
   }
 
-  // What this repo can be reviewed against: its branch, the base branch
-  // (props.base, else origin/HEAD, else main, else master), the merge
-  // base with it (null when on the base itself), HEAD's short hash
-  // when it has a parent, and the picked commit `sha` (null when it is gone).
   async scopes(git, sha) {
     const out = async (args) => {
       const r = await git(args);
       return r.code === 0 ? r.stdout.trim() : null;
     };
-    const branch = await out(["rev-parse", "--abbrev-ref", "HEAD"]);
-    let base = typeof props()?.base === "string" ? props().base : null;
-    if (!base) {
-      const h = await out(["symbolic-ref", "-q", "refs/remotes/origin/HEAD"]);
-      if (h) base = h.replace(/^refs\/remotes\/origin\//, "");
-    }
-    if (!base)
-      for (const b of ["main", "master"]) {
-        if ((await out(["rev-parse", "--verify", "-q", `refs/heads/${b}`])) !== null) {
-          base = b;
-          break;
-        }
-      }
-    let merge = null;
-    if (base && branch !== base) {
-      const baseRef =
-        (await out(["rev-parse", "--verify", "-q", `refs/heads/${base}`])) !== null
-          ? base
-          : `origin/${base}`;
-      merge = await out(["merge-base", baseRef, "HEAD"]);
-      if (merge && (await out(["rev-parse", "HEAD"])) === merge) merge = null;
-    }
+    const target = await out(["rev-parse", "--verify", "-q", "refs/remotes/origin/main^{commit}"]);
+    let merge = target && (await out(["merge-base", target, "HEAD"]));
+    if (merge && (await out(["rev-parse", "HEAD"])) === merge) merge = null;
     const last =
       (await out(["rev-parse", "--verify", "-q", "HEAD~1"])) !== null
         ? await out(["rev-parse", "--short", "HEAD"])
@@ -585,14 +577,14 @@ export default class Changes extends View {
         if (parent) commit = { sha: full, short, subject: title, parent };
       }
     }
-    return { branch, base, merge, last, subject, commit };
+    return { target, merge, last, subject, commit };
   }
 
   // The scope's name for the header and the submit message.
   scopeLabel(scope = this.scope) {
     const i = this.scopeInfo ?? {};
     return scope === "branch"
-      ? `vs ${i.base}`
+      ? "Merge preview → origin/main"
       : scope === "last"
         ? "Last commit"
         : scope === "commit"
@@ -602,7 +594,7 @@ export default class Changes extends View {
   scopeWords() {
     const i = this.scopeInfo ?? {};
     return this.scope === "branch"
-      ? `all changes on branch ${i.branch} since it left ${i.base} (merge base ${(i.merge ?? "").slice(0, 7)}), committed or not`
+      ? `preview of merging HEAD into origin/main${i.conflicted ? " (with conflicts)" : ""}, including uncommitted changes`
       : this.scope === "last"
         ? `the last commit (${i.last}${i.subject ? `, "${i.subject}"` : ""}) plus the uncommitted changes`
         : this.scope === "commit"
@@ -633,7 +625,7 @@ export default class Changes extends View {
   // From a picked commit, the next scope is Uncommitted.
   cycleScope(cx) {
     const ok = SCOPES.filter(
-      (s) => s === "work" || (s === "last" ? this.scopeInfo?.last : this.scopeInfo?.merge),
+      (s) => s === "work" || (s === "last" ? this.scopeInfo?.last : this.scopeInfo?.target),
     );
     this.setScope(ok[(ok.indexOf(this.scope) + 1) % ok.length], cx);
   }
@@ -712,11 +704,11 @@ export default class Changes extends View {
           ? [file.binary ? "Binary file changed" : "No text diff available"]
           : all.slice(first);
       // The unchanged lines around the hunks, from the new side of the file:
-      // the picked commit's blob, else the working tree. A cut diff or a deleted file has none.
+      // the result tree for a two-sided diff, else the working tree. A cut diff or a deleted file has none.
       if (first >= 0 && lines.length <= DIFF_LINES && file.status !== "D") {
-        const commit = this.scope === "commit" && range.length === 2 ? range[1] : null;
-        const text = commit
-          ? await exec("git", [...READ, "show", `${commit}:${path}`], { cwd: root, on })
+        const resultTree = range[1];
+        const text = resultTree
+          ? await exec("git", [...READ, "show", `${resultTree}:${path}`], { cwd: root, on })
               .then((s) => (s.code === 0 ? s.stdout : null))
               .catch(() => null)
           : await readTextFile(`${root}/${path}`, { on }).catch(() => null);
@@ -1153,13 +1145,9 @@ export default class Changes extends View {
       },
       {
         scope: "branch",
-        label: i.base ? `vs ${i.base}` : "vs base branch",
-        detail: i.merge
-          ? `everything on ${i.branch} since it left ${i.base}`
-          : i.base
-            ? `on ${i.base} itself`
-            : "no main or master branch",
-        ok: Boolean(i.merge),
+        label: "Merge preview → origin/main",
+        detail: i.target ? "Includes uncommitted changes" : "origin/main is unavailable",
+        ok: Boolean(i.target),
       },
     ];
     const box = h_flex()
@@ -1175,7 +1163,7 @@ export default class Changes extends View {
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .tooltip(
-        "What is reviewed: the uncommitted changes, the last commit, the whole branch, or one commit",
+        "What is reviewed: the uncommitted changes, the last commit, a merge into origin/main, or one commit",
       )
       .child(div().text_size(12).child(this.scopeLabel()))
       .child(svg("mods/reviewer/chevron-down.svg").size(11).text_color(t.dim));
@@ -1257,7 +1245,7 @@ export default class Changes extends View {
               .text_size(11)
               .text_color(t.dim)
               .truncate()
-              .child(i.merge ? `One commit on ${i.branch}, on its own` : "One commit, on its own"),
+              .child("One commit, on its own"),
           )
           .child(
             v_flex()
@@ -2015,6 +2003,16 @@ export default class Changes extends View {
         )
         // Narrow panel: the comment box is a strip under the diff instead of a column beside it.
         .when(Boolean(this.composer) && this.narrow(), (e) => e.child(this.box(t, target, true)))
+        .when(this.scope === "branch" && Boolean(this.scopeInfo?.conflicted), (e) =>
+          e.child(
+            div()
+              .px(10)
+              .pb(8)
+              .text_size(11)
+              .text_color(t.ansi1)
+              .child("Merge conflicts · U marks conflicted files"),
+          ),
+        )
         .when(Boolean(this.note_), (e) =>
           e.child(div().px(10).pb(8).text_size(11).text_color(t.ansi1).child(this.note_)),
         )
