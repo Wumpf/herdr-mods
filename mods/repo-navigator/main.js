@@ -136,6 +136,32 @@ function badge(name, color, t) {
     .child([...name][0]?.toUpperCase() ?? "?");
 }
 
+const railRule = (t) =>
+  railCell(
+    div()
+      .w(RAIL_CELL - 12)
+      .h(1)
+      .my(5)
+      .bg(t.border),
+  );
+
+function agentIcon(a, t) {
+  if (!a.program?.icon) return svg("icons/shell.svg").size(16).flex_none().text_color(t.muted);
+  if (a.program.tint) return svg(a.program.icon).size(16).flex_none().text_color(t.foreground);
+  return image(a.program.icon).w(16).h(16).flex_none();
+}
+
+// A status mark for the corner of a rail icon. The chrome-colored ring keeps it apart from the icon.
+function railStatus(status, t) {
+  const corner = div().absolute().right(-4).top(-4);
+  if (status === "working")
+    return corner.child(
+      svg("mods/workspace-chrome/spinner.svg").size(9).text_color(t.working).spin(900),
+    );
+  if (status !== "blocked" && status !== "done") return corner;
+  return corner.size(8).rounded(4).border_1().border_color(t.chrome).bg(tone(t, status));
+}
+
 // A space speaks up only when something in it needs you.
 export function glyph(status) {
   return status === "blocked" || status === "done" ? "●" : "·";
@@ -1008,6 +1034,20 @@ export default class Spaces extends View {
     const rows = this.spaceRows(ps);
     const draw = (r) => {
       const job = jobs.find((j) => j.check.linked.some((s) => s.id === r.w.id));
+      if (job && collapsed)
+        return [
+          railCell(
+            h_flex()
+              .w(RAIL_CELL)
+              .h(28)
+              .mt(2)
+              .justify_center()
+              .items_center()
+              .opacity(0.4)
+              .tooltip(`${r.w.name} · queued for removal`)
+              .child(badge(r.w.name, this.spaceColor(r.w), t)),
+          ),
+        ];
       if (job)
         return [
           div()
@@ -1026,7 +1066,12 @@ export default class Spaces extends View {
       return [this.row(r, t), ...(this.spaceFolded.has(r.w.id) ? [] : this.tabRows(r, t, ps))];
     };
     const drawList = (list) => {
-      if (collapsed) return list.flatMap(draw);
+      // The rail has no room for repository names: a short rule separates the groups.
+      if (collapsed)
+        return this.repoGroups(list).flatMap((group, index) => [
+          ...(index ? [railRule(t)] : []),
+          ...group.rows.flatMap(draw),
+        ]);
       return this.repoGroups(list).flatMap((group) => [
         div()
           .px(8)
@@ -1684,7 +1729,7 @@ export default class Spaces extends View {
     });
   }
 
-  attention(t) {
+  attentionSections(t) {
     const pinned = this.ags.filter((a) => a.pinned);
     const waiting = this.ags
       .filter((a) => !a.pinned && (a.status === "blocked" || a.status === "done"))
@@ -1694,6 +1739,14 @@ export default class Spaces extends View {
           (this.changed[y.address]?.at ?? 0) - (this.changed[x.address]?.at ?? 0),
       );
     const working = inProgressAgents(this.ags, terminals());
+    return [
+      { label: "Pinned", color: t.dim, agents: pinned },
+      { label: "Needs you", color: t.blocked, agents: waiting },
+      { label: "In progress", color: t.working, agents: working },
+    ].filter((section) => section.agents.length);
+  }
+
+  attention(t) {
     const head = (label, color) =>
       h_flex()
         .h(24)
@@ -1728,37 +1781,86 @@ export default class Spaces extends View {
         t,
         a.space_name,
       );
-    const out = [];
-    const addSection = (label, color, agents) => {
-      if (agents.length) out.push(head(label, color), ...agents.map((a) => line(a, label)));
-    };
-    addSection("Pinned", t.dim, pinned);
-    addSection("Needs you", t.blocked, waiting);
-    addSection("In progress", t.working, working);
-    if (out.length) out.push(div().h(1).mx(8).my(6).flex_none().bg(t.border));
-    return out;
+    const sections = this.attentionSections(t);
+    if (!sections.length) return [];
+    return [
+      ...sections.flatMap(({ label, color, agents }) => [
+        head(label, color),
+        ...agents.map((a) => line(a, label)),
+      ]),
+      div().h(1).mx(8).my(6).flex_none().bg(t.border),
+    ];
   }
 
-  compact({ w, i, g }, t) {
+  // The rail's version of the attention list: one agent icon per row, its status in the corner.
+  railAttention(t) {
+    const sections = this.attentionSections(t);
+    if (!sections.length) return [];
+    return [
+      ...sections.flatMap(({ label, agents }) =>
+        agents.map((a) =>
+          railCell(
+            h_flex()
+              .id(`rail-${label}-${a.address}`)
+              .w(RAIL_CELL)
+              .h(28)
+              .mt(2)
+              .rounded(6)
+              .justify_center()
+              .items_center()
+              .cursor_pointer()
+              .when(a.focused, (el) => el.bg(t.selected))
+              .hover((s) => s.bg(t.hover))
+              .tooltip(`${agentName(a)} · ${a.space_name} · ${label.toLowerCase()}`)
+              .on_click(() => run("pane.focus", { pane: a.pane }))
+              .child(
+                div().relative().flex_none().child(agentIcon(a, t)).child(railStatus(a.status, t)),
+              ),
+          ),
+        ),
+      ),
+      railRule(t),
+    ];
+  }
+
+  spaceColor(w) {
+    return (shared("space.colors") ?? {})[w.id] ?? "ansi6";
+  }
+
+  // The same avatar as the full row, so a space looks alike in both widths.
+  compact({ w, g, missing }, t) {
+    const branch = g?.branch && g.branch !== w.name ? g.branch : null;
+    const needsYou = w.status === "blocked" || w.status === "done";
+    const tip = [w.name, branch, missing && "folder missing", needsYou && w.status]
+      .filter(Boolean)
+      .join(" · ");
     return railCell(
       h_flex()
         .id(`space-${w.id}`)
         .relative()
         .w(RAIL_CELL)
-        .h(26)
+        .h(28)
+        .mt(2)
         .rounded(6)
         .justify_center()
         .items_center()
+        .cursor_pointer()
+        .tooltip(tip)
         .when(w.active, (el) => el.bg(t.selected))
         .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
         .on_click(() => run("space.select", { id: w.id }))
         .on_mouse_down("right", () => this.menu(w, g))
+        .when(w.active, (el) =>
+          el.child(div().absolute().left(0).top(7).w(2).h(14).rounded(1).bg(t.foreground)),
+        )
         .child(
           div()
-            .text_color(w.active ? t.foreground : t.muted)
-            .child(String(i + 1)),
-        )
-        .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))),
+            .relative()
+            .flex_none()
+            .when(Boolean(missing), (el) => el.opacity(0.5))
+            .child(badge(w.name, this.spaceColor(w), t))
+            .when(needsYou, (el) => el.child(railStatus(w.status, t))),
+        ),
     );
   }
 
@@ -1916,7 +2018,7 @@ export default class Spaces extends View {
                 }),
               )
               .child(svg("mods/workspace-chrome/plus.svg").size(14))
-              .child(div().text_size(10).child("▾")),
+              .when(!collapsed, (el) => el.child(div().text_size(10).child("▾"))),
           ),
       )
       .child(
@@ -1927,7 +2029,10 @@ export default class Spaces extends View {
           .pb(14)
           .overflow_y_scrollbar()
           .mode("always")
-          .children([...(collapsed ? [] : this.attention(t)), ...this.grouped(t, collapsed)]),
+          .children([
+            ...(collapsed ? this.railAttention(t) : this.attention(t)),
+            ...this.grouped(t, collapsed),
+          ]),
       );
     if (collapsed) return spacePanel;
     const trees = v_flex()
