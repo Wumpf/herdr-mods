@@ -1,6 +1,6 @@
 // Herdr owns space order. Git adds row details and a separate checkout picker.
 
-import { inProgressAgents } from "./agent-activity.js";
+import { commandActivity, inProgressAgents } from "./agent-activity.js";
 import { BranchPicker } from "./branch-picker.js";
 import { checkoutResolver } from "./checkout-id.js";
 import { containingWorktree, exactPath, folderName as base, inside, samePath } from "./paths.js";
@@ -1506,8 +1506,8 @@ export default class Spaces extends View {
   }
 
   agentLine(el, a, name, t, spaceName = null) {
-    const when = this.changed[a.address]?.at;
-    const hovered = this.hovered === a.address;
+    const when = !a.command && this.changed[a.address]?.at;
+    const hovered = !a.command && this.hovered === a.address;
     const pin = div()
       .id(`pin-${a.address}`)
       .flex_none()
@@ -1760,7 +1760,7 @@ export default class Spaces extends View {
           (y.status === "blocked") - (x.status === "blocked") ||
           (this.changed[y.address]?.at ?? 0) - (this.changed[x.address]?.at ?? 0),
       );
-    const working = inProgressAgents(this.ags, terminals());
+    const working = this.working;
     return [
       { label: "Pinned", color: t.dim, agents: pinned },
       { label: "Needs you", color: t.blocked, agents: waiting },
@@ -1943,12 +1943,13 @@ export default class Spaces extends View {
     this.track(this.ags, Date.now());
     this.byTab = new Map();
     for (const a of this.ags) this.byTab.set(a.tab, [...(this.byTab.get(a.tab) ?? []), a]);
+    const ps = panes();
+    const live = terminals();
+    this.working = [...inProgressAgents(this.ags, live), ...commandActivity(live, ps, sp)];
     if (!checking()) {
-      let ps;
       for (const space of sp)
         for (const tab of space.tabs ?? []) {
           if (tab.named) continue;
-          ps ??= panes();
           const name = initialTabName(
             space,
             ps.filter((p) => p.tab === tab.id),
