@@ -1,4 +1,4 @@
-import { exec, spaces, panes, terminals, run, shared, setShared } from "herdr";
+import { exec, settings, spaces, panes, terminals, run, shared, setShared } from "herdr";
 
 import { checkoutUsage } from "./checkout-usage.js";
 import { checkoutResolver } from "./checkout-id.js";
@@ -117,7 +117,7 @@ export async function inspect(tree, pr) {
     tree.path,
     spaces(),
     panes(),
-    checkoutResolver(exec),
+    checkoutResolver(exec, settings()?.wsl),
   );
   let commits = "",
     extra = false;

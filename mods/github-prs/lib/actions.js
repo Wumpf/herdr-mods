@@ -218,7 +218,7 @@ export async function finishedWorktrees(openUrls) {
 // closes the space); else a plain `git worktree remove`, which refuses a dirty one.
 export async function removeWorktree(w) {
   try {
-    const resolver = checkoutResolver(exec);
+    const resolver = checkoutResolver(exec, settings()?.wsl);
     const list = await git(w.path, ["worktree", "list", "--porcelain", "-z"]);
     if (!list.ok) throw Error(list.err);
     const trees = parseWorktrees(list.out);

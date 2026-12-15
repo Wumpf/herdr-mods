@@ -1,10 +1,11 @@
+import { directoryState } from "./directory.js";
 import { exactPath } from "./paths.js";
 
 const fold = (s) => s.normalize("NFC").toLowerCase();
 const under = (p, root) => p === root || p.startsWith(root.endsWith("/") ? root : root + "/");
 
 // Scope this cache to one scan or action. Never reuse an earlier removal check.
-export function checkoutResolver(exec) {
+export function checkoutResolver(exec, wsl) {
   const cache = new Map();
   async function probe(folder) {
     try {
@@ -69,6 +70,10 @@ export function checkoutResolver(exec) {
       }
     }
     const from = await identity(folder);
+    // A space or pane can outlive its folder. A failed Git probe alone
+    // cannot distinguish a missing folder from an unreadable checkout.
+    if (from === undefined)
+      return (await directoryState(folder, exec, wsl)) === "missing" ? false : undefined;
     if (from && under(from.root, root)) return true;
     const match = await resolve(folder, [target]);
     return match === undefined ? undefined : match !== null;

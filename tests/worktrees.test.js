@@ -50,6 +50,18 @@ for (const mod of ["github-prs/lib", "repo-navigator", "sidebar-prs-cleanup"]) {
     assert(!inside("//Dev/src", "//dev", "unix-host"));
     assert(!inside("/Dev/src", "/dev"));
   });
+  test(`${mod}: a missing space folder does not hide a visiting pane`, async (t) => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "stale space ")));
+    t.after(() => rm(root, { force: true, recursive: true }));
+    const missing = join(root, "gone");
+    const target = join(root, "target");
+    const spaces = [{ folder: missing, tabs: [{ id: "tab" }] }];
+    const usage = (cwd) =>
+      checkoutUsage(target, spaces, [{ tab: "tab", terminal: "term", cwd }], checkoutResolver(exec));
+    assert.deepEqual(await usage(missing), { linked: [], inUse: false, unknown: false });
+    assert.equal((await usage(target)).inUse, true);
+    assert.equal((await usage(null)).unknown, true);
+  });
   test(`${mod}: a visiting local pane blocks cleanup`, async () => {
     const spaces = [
       { id: "s1", name: "repo", folder: "D:\\DEV\\Repo\\", tabs: [] },
