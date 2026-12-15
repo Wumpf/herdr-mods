@@ -5,6 +5,7 @@ import { BranchPicker } from "./branch-picker.js";
 import { checkoutResolver } from "./checkout-id.js";
 import { containingWorktree, exactPath, folderName as base, inside, samePath } from "./paths.js";
 import { directoryState } from "./directory.js";
+import { iconHeight, iconWidth, splitRects } from "./split-preview.js";
 import { moveTabs, requestKey } from "./split.js";
 import { queueKey, queue, remove } from "./removal.js";
 import { branchRows, repositoryName, worktreeMatcher, worktreeTarget } from "./worktree-search.js";
@@ -144,6 +145,27 @@ const railRule = (t) =>
       .my(5)
       .bg(t.border),
   );
+
+function splitIcon(cells, headers, t) {
+  const icon = h_flex().flex_none().gap(2).tooltip(`${cells.length} panes`);
+  const rects = cells.length <= 8 && splitRects(cells, headers);
+  if (!rects && cells.length > 4)
+    return icon.text_size(11).text_color(t.dim).child(String(cells.length));
+  return icon
+    .relative()
+    .w(iconWidth)
+    .h(iconHeight)
+    .children(
+      cells.map((pane, i) => {
+        const tile = div()
+          .rounded(1)
+          .bg(pane.focused ? t.foreground : t.dim);
+        if (!rects) return tile.flex_1().h(iconHeight);
+        const { left, top, width, height } = rects[i];
+        return tile.absolute().left(left).top(top).w(width).h(height);
+      }),
+    );
+}
 
 function agentIcon(a, t) {
   if (!a.program?.icon) return svg("icons/shell.svg").size(16).flex_none().text_color(t.muted);
@@ -1030,6 +1052,7 @@ export default class Spaces extends View {
 
   grouped(t, collapsed) {
     const ps = panes();
+    const headers = !collapsed && shared("workbench.paneHeaders");
     const jobs = queue();
     const rows = this.spaceRows(ps);
     const draw = (r) => {
@@ -1063,7 +1086,10 @@ export default class Spaces extends View {
             ),
         ];
       if (collapsed) return [this.compact(r, t)];
-      return [this.row(r, t), ...(this.spaceFolded.has(r.w.id) ? [] : this.tabRows(r, t, ps))];
+      return [
+        this.row(r, t),
+        ...(this.spaceFolded.has(r.w.id) ? [] : this.tabRows(r, t, ps, headers)),
+      ];
     };
     const drawList = (list) => {
       // The rail has no room for repository names: a short rule separates the groups.
@@ -1597,7 +1623,7 @@ export default class Spaces extends View {
     run("tab.rename", { id: tab.id });
   }
 
-  tabRows({ w }, t, ps, tabIndent = 30) {
+  tabRows({ w }, t, ps, headers, tabIndent = 30) {
     const paneIndent = tabIndent + 22;
     return (w.tabs ?? []).flatMap((tab) => {
       const here = this.byTab.get(tab.id) ?? [];
@@ -1653,11 +1679,7 @@ export default class Spaces extends View {
         .when(!split && !here.length && Boolean(lead), (el) =>
           el.child(svg("icons/shell.svg").size(14).flex_none().text_color(t.muted)),
         )
-        .when(split, (el) =>
-          el.child(
-            div().flex_none().text_size(11).text_color(t.dim).child(`${cells.length} panes`),
-          ),
-        )
+        .when(split, (el) => el.child(splitIcon(cells, headers, t)))
         .child(div().flex_1().min_w(0).truncate().child(name))
         .when(Boolean(tab.status), (el) =>
           el.child(div().flex_none().text_color(tone(t, tab.status)).child(glyph(tab.status))),

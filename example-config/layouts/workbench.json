@@ -107,7 +107,7 @@
                 "pane": {
                   "header": {
                     "content": {
-                      "mod": "pane"
+                      "mod": "sidebar-prs-pane"
                     },
                     "reveal": "always",
                     "height": 30,

@@ -15,6 +15,7 @@ Heavily vibe coded. Don't expect fancy craftman's ship here.
 | [`sidebar-prs-cleanup`](mods/sidebar-prs-cleanup/) | Checks Git worktrees and lets you choose which ones to remove. |
 | [`sidebar-prs-menu`](mods/sidebar-prs-menu/) | Adds context menus for spaces, tabs, and panes, with shortcuts to open worktrees, PRs, and VS Code. |
 | [`sidebar-prs-new-space`](mods/sidebar-prs-new-space/) | Creates a space from a folder and suggests the folder name as the space name. |
+| [`sidebar-prs-pane`](mods/sidebar-prs-pane/) | Reports pane header positions for split previews in the Workbench sidebar. |
 | [`sidebar-prs-tabs`](mods/sidebar-prs-tabs/) | Labels tabs with live agent titles or shell folder names unless you set a name yourself. |
 
 ## How the mods fit together
@@ -34,6 +35,8 @@ workbench
     ├── Changes → changes panel → reviewer
     └── PRs → prs panel → github-prs
 ```
+
+Move the pointer in a split tab to update its sidebar preview. Workbench remembers the pane positions when you switch tabs. Until it has measured the panes, the sidebar shows columns or a count. If you already installed Workbench, rerun the installer to link the new `sidebar-prs-pane` mod.
 
 The tab bar selects a panel by ID; the layout assigns the mod that renders it. `repo-navigator` groups spaces by repository and reads the removal queue from `sidebar-prs-cleanup` and the saved splits from `one-sidebar-menu`.
 
