@@ -1339,7 +1339,7 @@ export default class Spaces extends View {
     const repo = tree || same(g.name) ? "" : g.name;
     const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
     return h_flex()
-      .flex_1()
+      .flex_auto()
       .min_w(0)
       .gap(5)
       .justify_end()
@@ -1400,9 +1400,7 @@ export default class Spaces extends View {
         ),
       )
       .when(!tree, (el) => el.child(badge(name, color, t)))
-      .child(
-        div().flex_shrink(0).max_w(150).truncate().font_bold().text_color(t.foreground).child(name),
-      );
+      .child(div().min_w(0).truncate().font_bold().text_color(t.foreground).child(name));
   }
 
   spaceFoldButton(w, t) {
